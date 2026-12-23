@@ -63,7 +63,7 @@ impl Reader {
     }
 
     /// The next record. None: there is no more now.
-    pub fn next(&mut self) -> Option<Record> {
+    pub fn take(&mut self) -> Option<Record> {
         let mut buffer = vec![0u8; 16 * 1024];
         // Records that were overwritten (EPIPE) or are broken are passed over,
         // and the bound keeps a kernel that always errs from holding us here.
