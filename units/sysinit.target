@@ -1,0 +1,6 @@
+[Unit]
+Description=System Initialization
+Documentation=man:systemd.special(7)
+Wants=local-fs.target swap.target
+After=local-fs.target swap.target
+DefaultDependencies=no

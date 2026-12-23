@@ -1,0 +1,5 @@
+[Unit]
+Description=Emergency Mode
+Documentation=man:systemd.special(7)
+AllowIsolate=yes
+DefaultDependencies=no

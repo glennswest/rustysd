@@ -1,0 +1,4 @@
+[Unit]
+Description=Network is Online
+Documentation=man:systemd.special(7)
+After=network.target

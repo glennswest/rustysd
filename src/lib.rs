@@ -1,41 +1,48 @@
-//! From the Readme:
-//!
-//! Rustysd is a service manager that tries to replicate systemd behaviour for a subset of the configuration possibilities.
-//! It focuses on the core functionality of a service manager.
-//!
-//! For now this project is just out of interest how far I could come with this
-//! and what would be needed to get a somewhat working system. It is very much a proof of concept / work in progress. For the love of god do not use this
-//! in anything that is important.
-//! It does look somewhat promising, the core parts are "working" (not thoroughly tested) but there is a lot of cleanup to be done. There is a whole lot of unwrap() calling
-//! where error handling should be done properly. It would be a bit unhelpful if your service-manager starts panicing.
-//!
-//! What is explicitly in scope of this project
-//! 1. Startup sorted by dependencies (parallel if possible for unrelated services)
-//! 1. Socket activation of services
-//! 1. Kill services that have dependencies on failed services
-//!
-//! What is explicitly out of scope (for now, this project is still very young):
-//! 1. Timers
-//! 1. Mounts
-//! 1. Device
-//! 1. Path activation
-//! 1. Scopes
-//! 1. Slices (this might be added as it is fairly important if you are not running inside of a container)
+//! A service manager that reads systemd unit files, with its `systemctl` and
+//! `journalctl`. See docs/design.md.
+
+// A service manager that panics takes the system with it.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::indexing_slicing,
+        clippy::string_slice
+    )
+)]
+// The types of libc differ between glibc, where the tests run, and musl.
+#![allow(clippy::unnecessary_cast)]
+
+pub mod boot_status;
+pub mod builtin;
+pub mod calendar;
+pub mod caps;
+pub mod cgroup;
+pub mod client;
+pub mod clock;
+pub mod conditions;
 pub mod config;
 pub mod control;
-pub mod dbus_wait;
-pub mod entrypoints;
-pub mod fd_store;
-pub mod logging;
-pub mod notification_handler;
-pub mod platform;
-pub mod runtime_info;
-pub mod services;
-pub mod shutdown;
-pub mod signal_handler;
-pub mod socket_activation;
+pub mod exec;
+pub mod ini;
+pub mod install;
+pub mod journal;
+pub mod journalctl;
+pub mod kmsg;
+pub mod manager;
+pub mod names;
+pub mod server;
+pub mod service;
 pub mod sockets;
-pub mod units;
-
-#[cfg(test)]
-mod tests;
+pub mod specifiers;
+pub mod sys;
+pub mod syslog;
+pub mod systemctl;
+pub mod timers;
+pub mod timespan;
+pub mod unitfile;
+pub mod users;
+pub mod words;

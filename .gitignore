@@ -1,6 +1,26 @@
-/target
-**/*.rs.bk
-logs/*
-test_c_service/test_service
+# Build artifacts
+target/
+dist/
+
+# Secrets and environment
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# IDE and OS
+.vscode/
 .idea/
-oneshot_output
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs and temp
+*.log
+tmp/
+temp/

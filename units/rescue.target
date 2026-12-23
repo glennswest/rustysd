@@ -1,0 +1,6 @@
+[Unit]
+Description=Rescue Mode
+Documentation=man:systemd.special(7)
+Requires=sysinit.target
+After=sysinit.target
+AllowIsolate=yes
