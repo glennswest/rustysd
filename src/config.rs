@@ -519,7 +519,7 @@ pub enum Measure {
 }
 
 /// The settings `Limit...=`, their numbers, and how a value is written.
-pub const LIMITS: [(&str, libc::c_int, Measure); 16] = [
+pub static LIMITS: [(&str, libc::c_int, Measure); 16] = [
     ("LimitCPU", libc::RLIMIT_CPU as libc::c_int, Measure::Seconds),
     ("LimitFSIZE", libc::RLIMIT_FSIZE as libc::c_int, Measure::Bytes),
     ("LimitDATA", libc::RLIMIT_DATA as libc::c_int, Measure::Bytes),
@@ -1618,7 +1618,7 @@ impl UnitConfig {
             let error = "rustysd has no units of this type".to_string();
             return (UnitConfig::new(name, Kind::Target), LoadState::Error(error));
         };
-        let path = texts.first().map_or("", |(path, _)| path);
+        let path = texts.first().map_or("", |(path, _)| *path);
         let mut reader = Reader {
             config: UnitConfig::new(name, kind),
             names: Names {
