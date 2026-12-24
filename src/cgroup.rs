@@ -267,14 +267,12 @@ pub fn search(roots: &[i32], invocation: &str) -> BTreeSet<i32> {
         }
     }
     let mut found: BTreeSet<i32> = BTreeSet::new();
-    for (pid, _, session) in &all {
+    for (pid, parent, session) in &all {
         let marked = || {
             !invocation.is_empty()
-                && fs::read(format!("/proc/{pid}/environ")).is_ok_and(|bytes| {
-                    bytes
-                        .split(|byte| *byte == 0)
-                        .any(|entry| entry == mark.as_bytes())
-                })
+                && environment(*pid, *parent == own)
+                    .split(|byte| *byte == 0)
+                    .any(|entry| entry == mark.as_bytes())
         };
         if roots.contains(pid) || roots.contains(session) || marked() {
             found.insert(*pid);
@@ -291,6 +289,21 @@ pub fn search(roots: &[i32], invocation: &str) -> BTreeSet<i32> {
             return found;
         }
     }
+}
+
+/// The environment of a process. For a moment in execve(2) there is none, and that
+/// would lose an orphan of a service, so for our own children it is read again.
+fn environment(pid: i32, is_child: bool) -> Vec<u8> {
+    let read = || fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+    let mut bytes = read();
+    for _ in 0..5 {
+        if !bytes.is_empty() || !is_child {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        bytes = read();
+    }
+    bytes
 }
 
 /// The unit that a process belongs to by its control group.

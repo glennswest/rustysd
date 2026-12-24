@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -65,7 +66,8 @@ impl System {
 
     fn run(&mut self) {
         let at = |name: &str| self.base.join(name).display().to_string();
-        let child = Command::new(PROGRAM)
+        let mut command = Command::new(PROGRAM);
+        command
             .arg("--unit=test.target")
             .arg(format!("--unit-path={}", at("units")))
             .arg(format!("--runtime-dir={}", at("run")))
@@ -80,10 +82,17 @@ impl System {
                 "--no-console",
                 "--forward=none",
             ])
-            .stdin(Stdio::null())
-            .spawn()
-            .unwrap();
-        self.child = Some(child);
+            .stdin(Stdio::null());
+        // As a child of a PID 1 that has its signals blocked to wait for them.
+        unsafe {
+            command.pre_exec(|| {
+                let mut all: libc::sigset_t = std::mem::zeroed();
+                libc::sigfillset(&mut all);
+                libc::sigprocmask(libc::SIG_SETMASK, &all, std::ptr::null_mut());
+                Ok(())
+            });
+        }
+        self.child = Some(command.spawn().unwrap());
         self.wait("rustysd answers", || {
             let state = self.systemctl("is-system-running").out;
             (state != "offline\n" && state != "starting\n").then_some(())

@@ -24,6 +24,8 @@ one left and starts the units again. Only one can run: a second one ends with st
 rustysd is the reaper of its services' orphans. PID 1 reaps the others, which are there
 only after a crash.
 
+PID 1 may have signals blocked to wait for them; rustysd clears the mask it inherits.
+
 ## Signals to rustysd
 
 | Signal | What happens |

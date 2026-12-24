@@ -313,6 +313,14 @@ pub fn catch_signals(signals: &[i32]) -> io::Result<OwnedFd> {
     }
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+        // A PID 1 that waits for its signals has them blocked, and its child inherits that.
+        let mut empty: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut empty);
+        cvt(libc::sigprocmask(
+            libc::SIG_SETMASK,
+            &empty,
+            std::ptr::null_mut(),
+        ))?;
     }
     Ok(reader)
 }
