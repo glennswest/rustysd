@@ -303,7 +303,14 @@ mod tests {
             .collect();
         assert_eq!(names, ["Hardware", "Storage", "Network"]);
         drop(reader);
-        status.work(Vec::new);
+        // The child that another test forks can have the reader open until it runs exec.
+        for _ in 0..200 {
+            status.work(Vec::new);
+            if status.clients.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(status.clients.is_empty());
         fs::remove_dir_all(base).unwrap();
     }
