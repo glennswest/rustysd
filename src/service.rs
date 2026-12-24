@@ -228,6 +228,12 @@ impl Manager {
         service.step = 0;
         service.deadline = limit.map(|limit| now.saturating_add(limit));
         service.look = None;
+        if !matches!(phase, Phase::Running | Phase::Reload) {
+            service.watchdog_deadline = None;
+            if phase != Phase::Exited {
+                service.runtime_deadline = None;
+            }
+        }
         let (active, sub) = phase.state();
         self.set_state(name, active, sub);
     }
@@ -686,21 +692,16 @@ impl Manager {
         service.control = None;
         let good = clean || service.control_may_fail;
         let phase = service.phase;
-        if phase == Phase::Condition {
-            match exit {
-                Exit::Code(1..=254) if !clean => {
-                    service.skipped = true;
-                    let text = format!(
-                        "{} was skipped because of ExecCondition= ({}).",
-                        self.shown(name),
-                        exit.describe()
-                    );
-                    self.log(name, syslog::INFO, &text);
-                    self.signal(name, Phase::StopSigterm);
-                    return;
-                }
-                _ => {}
-            }
+        if phase == Phase::Condition && !clean && matches!(exit, Exit::Code(1..=254)) {
+            service.skipped = true;
+            let text = format!(
+                "{} was skipped because of ExecCondition= ({}).",
+                self.shown(name),
+                exit.describe()
+            );
+            self.log(name, syslog::INFO, &text);
+            self.signal(name, Phase::StopSigterm);
+            return;
         }
         if !clean {
             let text = format!(
