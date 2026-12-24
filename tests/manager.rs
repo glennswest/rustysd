@@ -181,6 +181,7 @@ impl System {
         }
         let log = self.log("");
         let _ = child.kill();
+        let _ = child.wait();
         panic!("rustysd does not end\n{log}");
     }
 }

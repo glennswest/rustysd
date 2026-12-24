@@ -9,6 +9,7 @@ use std::path::Path;
 const SECOND: u64 = 1_000_000;
 
 type Check = fn(&UnitConfig) -> bool;
+type Row = (&'static str, &'static str, Check, &'static str);
 
 fn parse(name: &str, section: &str, line: &str) -> (UnitConfig, LoadState) {
     let base = match name.rsplit_once('.').unwrap().1 {
@@ -72,7 +73,7 @@ fn has_condition(config: &UnitConfig, what: &str, argument: &str) -> bool {
 
 /// Section, setting, value that is understood, what comes of it, and a value that
 /// is refused (or nothing if there is no such value).
-const UNIT: &[(&str, &str, Check, &str)] = &[
+const UNIT: &[Row] = &[
     (
         "Description",
         "One, two",
@@ -171,7 +172,7 @@ const UNIT: &[(&str, &str, Check, &str)] = &[
     ),
 ];
 
-const INSTALL: &[(&str, &str, Check, &str)] = &[
+const INSTALL: &[Row] = &[
     (
         "WantedBy",
         "a.target b.target",
@@ -199,7 +200,7 @@ const INSTALL: &[(&str, &str, Check, &str)] = &[
     ),
 ];
 
-const SERVICE: &[(&str, &str, Check, &str)] = &[
+const SERVICE: &[Row] = &[
     (
         "Type",
         "notify-reload",
@@ -476,7 +477,7 @@ const SERVICE: &[(&str, &str, Check, &str)] = &[
     (
         "LimitSTACK",
         "1.5M:infinity",
-        |c| limit(c, "LimitSTACK") == Some((3 << 19, libc::RLIM_INFINITY as u64)),
+        |c| limit(c, "LimitSTACK") == Some((3 << 19, libc::RLIM_INFINITY)),
         "2M:1M",
     ),
     (
@@ -716,7 +717,7 @@ fn listens(config: &UnitConfig, kind: ListenKind, address: &str) -> bool {
     last.kind == kind && last.address.to_string() == address
 }
 
-const SOCKET: &[(&str, &str, Check, &str)] = &[
+const SOCKET: &[Row] = &[
     (
         "ListenStream",
         "22",
@@ -840,7 +841,7 @@ const SOCKET: &[(&str, &str, Check, &str)] = &[
     ),
 ];
 
-const TIMER: &[(&str, &str, Check, &str)] = &[
+const TIMER: &[Row] = &[
     (
         "OnActiveSec",
         "5",
@@ -910,7 +911,7 @@ const TIMER: &[(&str, &str, Check, &str)] = &[
     ),
 ];
 
-const TABLES: [(&str, &str, &[(&str, &str, Check, &str)]); 5] = [
+const TABLES: [(&str, &str, &[Row]); 5] = [
     ("x.service", "Unit", UNIT),
     ("x.service", "Install", INSTALL),
     ("x.service", "Service", SERVICE),

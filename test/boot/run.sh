@@ -56,7 +56,7 @@ copy() { # program: with its libraries
     [[ -e $tree/usr/lib64/$(basename "$library") ]] || install -m 755 "$library" "$tree/usr/lib64/"
   done < <(ldd "$file" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*' || true)
 }
-for name in bash cat chmod chown env id kill ls rm sleep stty touch sshd ssh-keygen; do
+for name in bash cat chmod chown env id kill ls nice rm sleep stat stty touch sshd ssh-keygen; do
   file=$(PATH=/usr/bin:/usr/sbin type -P "$name") || { echo "boot test: $name is missing" >&2; exit 1; }
   copy "$file"
 done

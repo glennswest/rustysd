@@ -1643,8 +1643,7 @@ impl Manager {
                     devices.push(name.clone());
                 }
                 Kind::Timer
-                    if unit.active == Active::Active
-                        && unit.timer.next.is_due(now, realtime) =>
+                    if unit.active == Active::Active && unit.timer.next.is_due(now, realtime) =>
                 {
                     timers.push(name.clone());
                 }

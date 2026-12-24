@@ -1,0 +1,4 @@
+[Service]
+Type=oneshot
+User=surely-not-there
+ExecStart=/usr/bin/id

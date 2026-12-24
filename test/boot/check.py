@@ -201,6 +201,17 @@ def whole_system(machine):
     )
     expect("limits of a control group", text == "33554432\n9\n", text)
 
+    print("-- another user")
+    code, text = machine.run("systemctl start as-nobody; journalctl -o cat -t bash -u as-nobody")
+    lines = text.splitlines()
+    expect("User=", lines[:3] == ["nobody nobody /", "/var/lib/n 65534", "10"], text)
+    expect("the capabilities", "CapEff:\t0000000000000400" in lines and "CapBnd:\t0000000000000401" in lines, text)
+    expect("NoNewPrivileges=", "NoNewPrivs:\t1" in lines, text)
+    expect("a command with + is root's", lines[-1:] == ["root"], text)
+    code, text = machine.run("systemctl start no-such-user; systemctl show -P ExecMainStatus no-such-user")
+    expect("a user that does not exist", text.endswith("217\n"), text)
+    machine.run("systemctl reset-failed no-such-user")
+
     print("-- rustysd dies")
     pid = re.findall(r"init: rustysd is process (\d+)", machine.console())[-1]
     machine.connection.sendall(f"kill -KILL {pid}\n".encode())

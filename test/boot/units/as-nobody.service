@@ -1,0 +1,13 @@
+[Unit]
+Description=Not root
+
+[Service]
+Type=oneshot
+User=nobody
+Nice=10
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_CHOWN
+NoNewPrivileges=yes
+StateDirectory=n
+ExecStart=/usr/bin/bash -c 'echo $$(id -un) $$USER $$HOME; echo $$STATE_DIRECTORY $$(stat -c %%u $$STATE_DIRECTORY); nice; cat /proc/self/status'
+ExecStart=+/usr/bin/bash -c 'id -un'

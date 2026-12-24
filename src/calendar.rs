@@ -225,7 +225,8 @@ impl Calendar {
                     // A range runs backwards: `~01..03` is the last three days.
                     Some(stop) => {
                         let first = after_last.saturating_sub(stop);
-                        (first..=start).contains(&day) && (start - day).is_multiple_of(part.repeat.max(1))
+                        (first..=start).contains(&day)
+                            && (start - day).is_multiple_of(part.repeat.max(1))
                     }
                     None => Part {
                         start,
