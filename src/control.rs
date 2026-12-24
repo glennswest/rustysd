@@ -29,6 +29,11 @@ impl Request {
             ..Request::default()
         }
     }
+
+    /// Whether it changes nothing.
+    pub fn is_read_only(&self) -> bool {
+        matches!(self.verb.as_str(), "status" | "list" | "manager")
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -151,6 +156,8 @@ mod tests {
     fn fields_can_be_left_out() {
         let request: Request = serde_json::from_str(r#"{"verb":"list","new":1}"#).unwrap();
         assert_eq!(request, Request::new("list"));
+        assert!(request.is_read_only());
+        assert!(!Request::new("stop").is_read_only());
         let reply: Reply = serde_json::from_str("{}").unwrap();
         assert_eq!(reply, Reply::default());
     }
