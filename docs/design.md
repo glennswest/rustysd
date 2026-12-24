@@ -79,6 +79,8 @@ stdout and stderr of services, `/dev/log` and `/dev/kmsg` come in. Warnings and 
 out to `/dev/kmsg`, so a serial console has them. A service that prints more than 10,000
 lines in 30 s is cut off until the 30 s are over, and the log has the count.
 
+This is not journald's format, and the native protocol of journald is not there (#4).
+
 The files are readable by root and the group of the directory, as they can have secrets.
 
 ## Checks

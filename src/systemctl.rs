@@ -359,8 +359,13 @@ fn run(options: &Options, out: &mut String) -> Outcome {
         "is-failed" => is_state(options, out, &["failed"]),
         "is-enabled" => is_enabled(options, out),
         "is-system-running" => {
-            let state = match ask(&Request::new("manager")) {
+            let runtime = client::runtime_directory();
+            let state = match client::ask(&runtime, &Request::new("manager")) {
                 Ok(reply) => reply.manager.state,
+                // It may well run, but only root may ask.
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    "unknown".to_string()
+                }
                 Err(_) => "offline".to_string(),
             };
             if !options.quiet {

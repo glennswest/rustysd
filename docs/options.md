@@ -15,9 +15,9 @@ them. `rustysd --check=NAME` prints the same without starting anything.
 |---|---|
 | `.service`, `.socket`, `.timer`, `.target` | all of it, as below |
 | `.device` | `dev-ttyS0.device` is up while `/dev/ttyS0` exists; it is looked at every 250 ms while something waits for it, and every 5 s after that; the wait ends after 90 s |
-| `.mount` | up if something is mounted there; PID 1 mounts, rustysd does not |
+| `.mount` | up if something is mounted there; PID 1 mounts, rustysd does not (#5) |
 | `.slice` | always up; it names a control group |
-| `.path`, `.automount`, `.swap`, `.scope` | not loaded; the log says so |
+| `.path` (#3), `.automount`, `.swap` (#5), `.scope` | not loaded; the log says so |
 
 Where a target is not in a file, rustysd has it built in (`units/`).
 
@@ -118,6 +118,7 @@ These have nothing to say to rustysd and are not logged:
   waited for, and the log names it.
 - A unit that is started waits until the units that it conflicts with have stopped. With
   systemd `Conflicts=` has no order, so `sshd.socket` can find its port still taken.
+- Every question of `systemctl` to rustysd needs root, `status` too: the control socket has mode 0600.
 - There are no presets. The column of `systemctl list-unit-files` is `-`.
 - Without control groups (cgroup v2) the processes of a unit are found by their parents
   and by `INVOCATION_ID` in their environment. Settings of resources are not applied then.

@@ -35,7 +35,7 @@ of 0.2.0 does about each.
 
 | Found | Now |
 |---|---|
-| Everybody may stop units over the control socket | the kernel says who asks; only root and rustysd's own user may change something |
+| Everybody may stop units over the control socket | the socket has mode 0600, and the kernel says who asks: only root and rustysd's own user get an answer |
 | The helper that starts a program prints its arguments into the output of the service | the child of `fork` prints nothing; it reports a failure over a pipe |
 | Between `fork` and `exec` in a program with threads, locks may be held for ever | no threads |
 | The check for PID 1 compares with 0 | rustysd is not PID 1, see [pid1.md](pid1.md) |

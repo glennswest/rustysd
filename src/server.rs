@@ -256,7 +256,7 @@ impl Server {
         let control =
             UnixListener::bind(&path).map_err(|e| failed("cannot listen at", &path, &e))?;
         control.set_nonblocking(true)?;
-        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o666);
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
         fs::set_permissions(&path, mode)?;
         let signals =
             sys::catch_signals(&[libc::SIGCHLD, libc::SIGTERM, libc::SIGINT, libc::SIGHUP])?;
@@ -761,9 +761,7 @@ impl Server {
         client.input.clear();
         let trusted = client.trusted;
         let answer = match serde_json::from_slice::<Request>(&line) {
-            Ok(request) if !trusted && !request.is_read_only() => {
-                Err(Refusal(4, "Access denied".to_string()))
-            }
+            Ok(_) if !trusted => Err(Refusal(4, "Access denied".to_string())),
             Ok(request) => self.handle(&request),
             Err(error) => Err(Refusal(1, format!("not a request: {error}"))),
         };

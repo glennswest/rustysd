@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-24
+- **security:** The control socket has mode 0600, and rustysd answers root alone. `systemctl status` needs root too (#1).
+
 ### 2026-12-23
 - **feat:** A new engine: one thread around `poll(2)`, without locks and without panics. A bad unit file costs only itself ([docs/audit.md](docs/audit.md) has what was wrong with the old one) (#1).
 - **feat:** Every common setting of services, sockets, timers and targets, with templates, specifiers, drop-ins, conditions and the links of `systemctl enable` ([docs/options.md](docs/options.md)) (#1).

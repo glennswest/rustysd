@@ -210,6 +210,12 @@ def whole_system(machine):
     expect("the capabilities", "CapEff:\t0000000000000400" in lines and "CapBnd:\t0000000000000401" in lines, text)
     expect("NoNewPrivileges=", "NoNewPrivs:\t1" in lines, text)
     expect("a command with + is root's", lines[-1:] == ["root"], text)
+    code, text = machine.run(
+        "printf '[Service]\\nType=oneshot\\nUser=nobody\\nExecStart=/bin/sh -c \"systemctl is-system-running; systemctl stop sshd.socket\"\\n'"
+        " >/etc/systemd/system/ask.service; systemctl start ask; journalctl -o cat -u ask; systemctl is-active sshd.socket"
+    )
+    denied = "unknown" in text and "Failed to connect to rustysd: Permission denied" in text
+    expect("only root may ask rustysd", denied and text.endswith("\nactive\n"), text)
     code, text = machine.run("systemctl start no-such-user; systemctl show -P ExecMainStatus no-such-user")
     expect("a user that does not exist", text.endswith("217\n"), text)
     machine.run("systemctl reset-failed no-such-user")

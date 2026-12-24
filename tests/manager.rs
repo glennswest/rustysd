@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -1073,6 +1074,8 @@ fn a_crash_of_rustysd_is_survived() {
 #[test]
 fn questions_that_make_no_sense() {
     let system = System::start(&[("a.service", SLEEP)]);
+    let socket = fs::metadata(system.path("run/control.sock")).unwrap();
+    assert_eq!(socket.permissions().mode() & 0o777, 0o600);
     let ask = |text: &[u8]| {
         let mut stream = UnixStream::connect(system.path("run/control.sock")).unwrap();
         // One that sends too much is cut off while it does.

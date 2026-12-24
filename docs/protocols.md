@@ -52,9 +52,9 @@ programs should run `systemctl`. The question is one line of JSON, and so is the
 ```
 
 `src/control.rs` has the fields. The answer to a change comes when its jobs are finished,
-or at once with `"no_block":true`. Everybody may ask `status`, `list` and `manager`; the
-other verbs are for root and for the user that rustysd runs as. The kernel says who asks
-(`SO_PEERCRED`).
+or at once with `"no_block":true`. The socket has mode 0600,
+and rustysd answers only root and the user that it runs as. The kernel says who asks
+(`SO_PEERCRED`). So `systemctl status` needs root, which it does not with systemd.
 
 ## The log
 

@@ -28,7 +28,8 @@ starts it ([docs/pid1.md](docs/pid1.md)).
 is not. The second list matters: **sandboxing (`ProtectSystem`, `PrivateTmp`,
 `SystemCallFilter` and so on) is not applied**, and the log names each unit that asks for it.
 
-There is no D-Bus interface, and rustysd does not mount file systems.
+There is no D-Bus interface. rustysd does not mount file systems (#5), its log is not in
+journald's format (#4), and `systemd-tmpfiles`, `hostnamectl` and the like are not there (#6).
 
 ## Install
 
