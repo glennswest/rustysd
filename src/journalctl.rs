@@ -111,7 +111,7 @@ fn time(text: &str, now: u64) -> Option<u64> {
     };
     let mut date = Date::at(now / SECOND, utc);
     if let Some(text) = day_text {
-        let [year, month, day] = numbers(text, '-')?.try_into().ok()?;
+        let [year, month, day]: [u32; 3] = numbers(text, '-')?.try_into().ok()?;
         if !(1970..=2199).contains(&year) || !(1..=12).contains(&month) {
             return None;
         }
@@ -148,7 +148,7 @@ fn levels(text: &str) -> Option<(u8, u8)> {
 }
 
 /// Letters whose option takes a value.
-const WITH_VALUE: &str = "uptgSUoncD";
+const WITH_VALUE: &str = "uptgSUon";
 
 fn long_name(letter: char) -> &'static str {
     match letter {
