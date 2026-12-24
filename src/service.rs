@@ -689,11 +689,9 @@ impl Manager {
             // The commands of these phases come to their end first.
             Phase::StartPre | Phase::StartPost | Phase::Stop | Phase::StopPost => {}
             Phase::Reload => {
-                if self
-                    .units
-                    .get(name)
-                    .is_some_and(|u| u.service.control.is_none())
-                {
+                let service = self.units.get(name).map(|unit| &unit.service);
+                let busy = service.is_none_or(|service| service.control.is_some());
+                if !busy {
                     self.run(name);
                 }
             }
@@ -1109,15 +1107,11 @@ impl Manager {
                         service.main_exit = None;
                     }
                 }
-                ("WATCHDOG", "1") => {
-                    if service.watchdog_deadline.is_some() {
-                        service.watchdog_deadline = service.watchdog.map(|time| now + time);
-                    }
+                ("WATCHDOG", "1") if service.watchdog_deadline.is_some() => {
+                    service.watchdog_deadline = service.watchdog.map(|time| now + time);
                 }
-                ("WATCHDOG", "trigger") => {
-                    if service.phase == Phase::Running {
-                        service.watchdog_deadline = Some(now);
-                    }
+                ("WATCHDOG", "trigger") if service.phase == Phase::Running => {
+                    service.watchdog_deadline = Some(now);
                 }
                 ("WATCHDOG_USEC", _) => {
                     if let Ok(time) = value.parse::<u64>() {

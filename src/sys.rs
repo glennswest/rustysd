@@ -178,7 +178,7 @@ pub const RTMAX: i32 = 64;
 pub fn signal_name(signal: i32) -> String {
     match SIGNALS.iter().find(|(_, number)| *number == signal) {
         Some((name, _)) => (*name).to_string(),
-        None if signal >= RTMIN && signal <= RTMAX => {
+        None if (RTMIN..=RTMAX).contains(&signal) => {
             format!("RTMIN+{}", signal - RTMIN)
         }
         None => signal.to_string(),

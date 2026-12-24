@@ -1090,7 +1090,7 @@ fn status_of_unit(unit: &Unit, mark: &str, file_state: &str, now: u64) -> String
     }
     if let Some(cpu) = unit.cpu {
         let cpu = if cpu >= 1000 { cpu / 1000 * 1000 } else { cpu };
-        let text = if cpu >= clock::SECOND && cpu < 60 * clock::SECOND {
+        let text = if (clock::SECOND..60 * clock::SECOND).contains(&cpu) {
             format!("{}.{:03}s", cpu / clock::SECOND, cpu % clock::SECOND / 1000)
         } else {
             timespan::format(cpu, false)

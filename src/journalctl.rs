@@ -834,7 +834,7 @@ mod tests {
         };
         assert_eq!(
             print(&one, "short"),
-            "Dec 23 23:39:21 host sshd[812]: Server listening\n                                 on :: port 22."
+            "Dec 23 23:39:21 host sshd[812]: Server listening\n                                on :: port 22."
         );
         one.message = "Hi".into();
         for (name, expected) in [

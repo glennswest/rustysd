@@ -1507,12 +1507,8 @@ impl Manager {
                 unit.timer.running = false;
                 self.arm_timer(name);
             }
-            Kind::Timer => {
-                // Another start of the unit moves OnUnitActiveSec= on.
-                if !unit.timer.running {
-                    self.arm_timer(name);
-                }
-            }
+            // Another start of the unit moves OnUnitActiveSec= on.
+            Kind::Timer if !unit.timer.running => self.arm_timer(name),
             _ => {}
         }
     }
@@ -1646,10 +1642,11 @@ impl Manager {
                 Kind::Device if unit.deadline.is_some() || look && unit.active.is_up() => {
                     devices.push(name.clone());
                 }
-                Kind::Timer if unit.active == Active::Active => {
-                    if unit.timer.next.is_due(now, realtime) {
-                        timers.push(name.clone());
-                    }
+                Kind::Timer
+                    if unit.active == Active::Active
+                        && unit.timer.next.is_due(now, realtime) =>
+                {
+                    timers.push(name.clone());
                 }
                 Kind::Service if unit.service.next_deadline().is_some_and(|t| t <= now) => {
                     services.push(name.clone());

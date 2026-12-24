@@ -1379,7 +1379,8 @@ impl Reader<'_> {
         };
         let (file, text) = match key {
             "Slice" => {
-                if !value.is_empty() && !(names::is_valid(value) && names::kind(value) == "slice") {
+                let good = names::is_valid(value) && names::kind(value) == "slice";
+                if !value.is_empty() && !good {
                     return Some(Err(invalid(())));
                 }
                 resources.slice = optional(value);
@@ -1716,10 +1717,8 @@ fn finish(config: &mut UnitConfig) -> Result<(), String> {
                 }
             }
         }
-        Kind::Timer => {
-            if config.timer.spans.is_empty() && config.timer.calendars.is_empty() {
-                return Err("Timer unit lacks value setting. Refusing.".to_string());
-            }
+        Kind::Timer if config.timer.spans.is_empty() && config.timer.calendars.is_empty() => {
+            return Err("Timer unit lacks value setting. Refusing.".to_string());
         }
         _ => {}
     }

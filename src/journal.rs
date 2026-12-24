@@ -355,7 +355,7 @@ mod tests {
         let boot = sys::random_id();
         let mut writer = Writer::new(vec![base.clone()], boot.clone(), Limits::default());
         writer.write(&record("one\ntwo"));
-        let mut reader = Reader::new(&[base.clone()], None);
+        let mut reader = Reader::new(std::slice::from_ref(&base), None);
         assert_eq!(messages(&mut reader), ["one\ntwo"]);
         writer.write(&record("three"));
         assert_eq!(messages(&mut reader), ["three"]);
@@ -364,20 +364,20 @@ mod tests {
         let mut second = Writer::new(vec![base.clone()], sys::random_id(), Limits::default());
         second.write(&record("four"));
         assert_eq!(messages(&mut reader), ["four"]);
-        let (path, _) = files(&[base.clone()]).pop().unwrap();
+        let (path, _) = files(std::slice::from_ref(&base)).pop().unwrap();
         let mut file = OpenOptions::new().append(true).open(path).unwrap();
         file.write_all(b"{\"t\":1,\"msg\":\"fi").unwrap();
         assert_eq!(messages(&mut reader), Vec::<String>::new());
         file.write_all(b"ve\"}\ngarbage\n").unwrap();
         assert_eq!(messages(&mut reader), ["five"]);
-        let mut of_boot = Reader::new(&[base.clone()], Some(boot.clone()));
+        let mut of_boot = Reader::new(std::slice::from_ref(&base), Some(boot.clone()));
         assert_eq!(messages(&mut of_boot), ["one\ntwo", "three"]);
         assert_eq!(
-            tail(&[base.clone()], &boot, "a.service", 1)[0].message,
+            tail(std::slice::from_ref(&base), &boot, "a.service", 1)[0].message,
             "three"
         );
-        assert!(tail(&[base.clone()], &boot, "b.service", 1).is_empty());
-        let mut end = Reader::new(&[base.clone()], None);
+        assert!(tail(std::slice::from_ref(&base), &boot, "b.service", 1).is_empty());
+        let mut end = Reader::new(std::slice::from_ref(&base), None);
         end.skip_to_end();
         assert_eq!(messages(&mut end), Vec::<String>::new());
         fs::remove_dir_all(base).unwrap();
@@ -394,12 +394,12 @@ mod tests {
         for number in 0..500 {
             writer.write(&record(&format!("message {number}")));
         }
-        let size: u64 = files(&[base.clone()])
+        let size: u64 = files(std::slice::from_ref(&base))
             .iter()
             .map(|(path, _)| fs::metadata(path).unwrap().len())
             .sum();
         assert!(size <= 8000, "{size}");
-        let last = messages(&mut Reader::new(&[base.clone()], None));
+        let last = messages(&mut Reader::new(std::slice::from_ref(&base), None));
         assert_eq!(last.last().unwrap(), "message 499");
         assert!(last.len() > 20);
         fs::remove_dir_all(base).unwrap();
@@ -438,7 +438,7 @@ mod tests {
         fs::remove_file(&base).unwrap();
         writer.write(&record("two"));
         assert_eq!(
-            messages(&mut Reader::new(&[base.clone()], None)),
+            messages(&mut Reader::new(std::slice::from_ref(&base), None)),
             ["one", "two"]
         );
         fs::remove_dir_all(base).unwrap();
