@@ -32,6 +32,6 @@ static stormshell console-login
 checkout stormdnf "$STORMDNF"
 checkout stormcos-lite "$LITE"
 cp "$dir/stormcos-lite/deploy/stormdnf.Cargo.lock" "$dir/stormdnf/Cargo.lock"
-(cd "$dir/stormdnf" && CARGO_TARGET_DIR=$dir/target-stormdnf deploy/build-static.sh "$dir/dnf")
+(cd "$dir/stormdnf" && CARGO_TERM_QUIET=true CARGO_TARGET_DIR=$dir/target-stormdnf deploy/build-static.sh "$dir/dnf")
 install -m 755 "$dir/dnf/stormdnf" "$dir/bin/"
 ls -l "$dir/bin"

@@ -73,7 +73,7 @@ install -m 755 "$components"/{console-login,stormdnf} "$tree/usr/bin/"
 install -m 755 "$components/tinycloudinit" "$tree/usr/local/sbin/"
 
 # The units, and what is enabled.
-cp "$units"/sshd* "$tree/usr/lib/systemd/system/"
+cp -r "$units"/sshd* "$tree/usr/lib/systemd/system/"
 cp "$units"/ssh-host-keys-migration.service "$tree/usr/lib/systemd/system/" 2>/dev/null || true
 cp units/* "$components/tinycloudinit.service" "$tree/usr/lib/systemd/system/"
 enable() { # unit target

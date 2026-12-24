@@ -109,6 +109,9 @@ pub struct ServiceState {
     /// For a service of `Accept=yes`.
     pub connection: Option<Connection>,
     pub socket: String,
+    /// All that the last signal went to. A process that is about to end has lost its
+    /// environment, so without control groups it is found no more.
+    signalled: BTreeSet<i32>,
 }
 
 impl ServiceState {
@@ -279,6 +282,7 @@ impl Manager {
         service.restarted = false;
         service.main = None;
         service.control = None;
+        service.signalled.clear();
         service.main_exit = None;
         service.main_start = 0;
         service.stop_requested = false;
@@ -856,6 +860,9 @@ impl Manager {
         let everyone = kill.mode == KillMode::ControlGroup || kill.mode == KillMode::Mixed && hard;
         if everyone {
             targets.extend(self.members(name));
+            if let Some(service) = self.state_of(name) {
+                service.signalled = targets.clone();
+            }
         }
         if kill.mode != KillMode::None && !(hard && kill.no_final) {
             for pid in targets {
@@ -890,7 +897,10 @@ impl Manager {
             KillMode::None => false,
             KillMode::Process => own,
             KillMode::Mixed if !hard => own,
-            KillMode::Mixed | KillMode::ControlGroup => own || !self.members(name).is_empty(),
+            KillMode::Mixed | KillMode::ControlGroup => {
+                let left = |pid: &i32| cgroup::is_alive(*pid);
+                own || unit.service.signalled.iter().any(left) || !self.members(name).is_empty()
+            }
         };
         if waits {
             if let Some(service) = self.state_of(name) {
