@@ -127,7 +127,11 @@ pub fn set_ambient(wanted: u64) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     for number in (0..64).filter(|number| wanted & (1 << number) != 0) {
-        crate::sys::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_RAISE as u64, number)?;
+        crate::sys::prctl(
+            libc::PR_CAP_AMBIENT,
+            libc::PR_CAP_AMBIENT_RAISE as u64,
+            number,
+        )?;
     }
     Ok(())
 }

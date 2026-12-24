@@ -367,7 +367,9 @@ mod tests {
         );
         client.write_all(b"x").unwrap();
         let mut byte = [0];
-        TcpStream::from(connection.fd).read_exact(&mut byte).unwrap();
+        TcpStream::from(connection.fd)
+            .read_exact(&mut byte)
+            .unwrap();
         assert_eq!(&byte, b"x");
     }
 
@@ -384,7 +386,10 @@ mod tests {
             };
             let _client = TcpStream::connect(("127.0.0.1", port)).unwrap();
             let name = accept_one(&fd).instance(0);
-            assert!(name.starts_with(&format!("0-127.0.0.1:{port}-127.0.0.1:")), "{name}");
+            assert!(
+                name.starts_with(&format!("0-127.0.0.1:{port}-127.0.0.1:")),
+                "{name}"
+            );
             return;
         }
         panic!("no free port");
@@ -419,8 +424,15 @@ mod tests {
         assert!(!Path::new(&path("s")).exists());
 
         let plain = Socket::default();
-        let fd = open(&listen(ListenKind::Datagram, Address::Unix(path("g"))), &plain).unwrap();
-        UnixDatagram::unbound().unwrap().send_to(b"hi", path("g")).unwrap();
+        let fd = open(
+            &listen(ListenKind::Datagram, Address::Unix(path("g"))),
+            &plain,
+        )
+        .unwrap();
+        UnixDatagram::unbound()
+            .unwrap()
+            .send_to(b"hi", path("g"))
+            .unwrap();
         assert_eq!(sys::receive(fd.as_raw_fd(), &mut [0; 8]).unwrap().0, 2);
 
         let fifo = listen(ListenKind::Fifo, Address::Unix(path("f")));
@@ -439,7 +451,11 @@ mod tests {
             group: Some("surely-not-there".into()),
             ..Socket::default()
         };
-        assert!(open(&listen(ListenKind::Stream, Address::Unix(path("n"))), &nobody).is_err());
+        assert!(open(
+            &listen(ListenKind::Stream, Address::Unix(path("n"))),
+            &nobody
+        )
+        .is_err());
         fs::remove_dir_all(base).unwrap();
     }
 

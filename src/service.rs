@@ -332,7 +332,9 @@ impl Manager {
             };
             let phase = unit.service.phase;
             let kind = unit.config.service.kind();
-            let command = commands(&unit.config, phase).get(unit.service.step).cloned();
+            let command = commands(&unit.config, phase)
+                .get(unit.service.step)
+                .cloned();
             if let Some(command) = command {
                 let is_main = phase == Phase::Start && kind != Type::Forking;
                 if let Err(text) = self.launch(name, &command, is_main) {
@@ -429,7 +431,11 @@ impl Manager {
         };
         add("INVOCATION_ID", service.invocation.clone());
         if service.notify.is_some() {
-            let path = self.options.runtime.join("notify").join(&service.invocation);
+            let path = self
+                .options
+                .runtime
+                .join("notify")
+                .join(&service.invocation);
             add("NOTIFY_SOCKET", path.display().to_string());
         }
         if let Some(pid) = service.main {
@@ -474,7 +480,11 @@ impl Manager {
         if let (Some(connection), true) = (connection, is_start) {
             sockets.push((connection.fd.as_raw_fd(), "connection".to_string()));
         } else if is_start {
-            for other in self.triggered_by(name).iter().chain(&config.service.sockets) {
+            for other in self
+                .triggered_by(name)
+                .iter()
+                .chain(&config.service.sockets)
+            {
                 let Some(socket) = self.units.get(other) else {
                     continue;
                 };
@@ -496,8 +506,8 @@ impl Manager {
             log: writer.as_raw_fd(),
             group: self.groups.join_file(&unit.service.group),
         };
-        let (pid, report) = exec::spawn(&plan)
-            .map_err(|error| format!("Failed to start a process: {error}"))?;
+        let (pid, report) =
+            exec::spawn(&plan).map_err(|error| format!("Failed to start a process: {error}"))?;
         drop(writer);
         let program = command.path.rsplit('/').next().unwrap_or("").to_string();
         let has = |wanted: Output| exec.output == wanted || exec.error == wanted;
@@ -679,7 +689,11 @@ impl Manager {
             // The commands of these phases come to their end first.
             Phase::StartPre | Phase::StartPost | Phase::Stop | Phase::StopPost => {}
             Phase::Reload => {
-                if self.units.get(name).is_some_and(|u| u.service.control.is_none()) {
+                if self
+                    .units
+                    .get(name)
+                    .is_some_and(|u| u.service.control.is_none())
+                {
                     self.run(name);
                 }
             }
@@ -805,7 +819,10 @@ impl Manager {
                 service.restart_at = None;
                 self.enter(name, Phase::Dead);
             }
-            Phase::Condition | Phase::StartPre | Phase::Start | Phase::StartPost
+            Phase::Condition
+            | Phase::StartPre
+            | Phase::Start
+            | Phase::StartPost
             | Phase::Reload => {
                 self.log_stopping(name);
                 self.signal(name, Phase::StopSigterm);
@@ -940,7 +957,11 @@ impl Manager {
         }
         self.groups.remove(&service.group);
         for directory in ["notify", "invocations"] {
-            let path = self.options.runtime.join(directory).join(&service.invocation);
+            let path = self
+                .options
+                .runtime
+                .join(directory)
+                .join(&service.invocation);
             // There may be none, and a leftover is in nobody's way.
             let _ = std::fs::remove_file(path);
         }
@@ -951,7 +972,11 @@ impl Manager {
         let skipped = service.skipped;
         if result == "success" {
             if !skipped {
-                self.log(name, syslog::INFO, &format!("{name}: Deactivated successfully."));
+                self.log(
+                    name,
+                    syslog::INFO,
+                    &format!("{name}: Deactivated successfully."),
+                );
             }
         } else {
             let text = format!("{name}: Failed with result '{result}'.");
@@ -1074,9 +1099,10 @@ impl Manager {
                     service.status = value.chars().take(1000).collect();
                 }
                 ("MAINPID", _) => {
-                    let pid = value.parse::<i32>().ok().filter(|pid| {
-                        *pid > 1 && *pid != sys::own_pid() && cgroup::is_alive(*pid)
-                    });
+                    let pid = value
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|pid| *pid > 1 && *pid != sys::own_pid() && cgroup::is_alive(*pid));
                     if let Some(pid) = pid {
                         service.main = Some(pid);
                         service.main_is_foreign = !Manager::is_child(pid);

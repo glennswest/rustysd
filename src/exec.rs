@@ -144,11 +144,7 @@ fn reset_tty(fd: RawFd) -> io::Result<()> {
     unsafe {
         let mut modes: libc::termios = std::mem::zeroed();
         sys::cvt(libc::tcgetattr(fd, &mut modes))?;
-        modes.c_iflag &= !(libc::IGNBRK
-            | libc::BRKINT
-            | libc::ISTRIP
-            | libc::INLCR
-            | libc::IGNCR);
+        modes.c_iflag &= !(libc::IGNBRK | libc::BRKINT | libc::ISTRIP | libc::INLCR | libc::IGNCR);
         modes.c_iflag |= libc::ICRNL | libc::IMAXBEL | libc::IUTF8;
         modes.c_oflag |= libc::ONLCR | libc::OPOST;
         modes.c_cflag |= libc::CREAD;
@@ -215,7 +211,10 @@ fn acquire_tty(exec: &Exec) -> io::Result<OwnedFd> {
         }
         let error = io::Error::last_os_error();
         // The console may be a device that can control no session.
-        if matches!(error.raw_os_error(), Some(libc::ENOTTY | libc::EIO | libc::EINVAL)) {
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::ENOTTY | libc::EIO | libc::EINVAL)
+        ) {
             return Ok(tty);
         }
         if exec.input == Input::TtyFail || error.raw_os_error() != Some(libc::EPERM) {
@@ -241,9 +240,12 @@ fn streams(plan: &Plan, above: RawFd) -> Result<Streams, Failure> {
     let null = || open("/dev/null", libc::O_RDWR);
     // The end of a session on this terminal must not end this process.
     let terminal = matches!(exec.input, Input::Tty | Input::TtyForce | Input::TtyFail);
-    let socket = || match (plan.connection, plan.sockets.first()) {
-        (Some(fd), _) | (None, Some((fd, _))) => duplicate(fd, above),
-        (None, None) => Err(io::Error::new(io::ErrorKind::NotFound, "there is no socket")),
+    let socket = || match (plan.connection, plan.sockets.first().map(|(fd, _)| *fd)) {
+        (Some(fd), _) | (None, Some(fd)) => duplicate(fd, above),
+        (None, None) => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "there is no socket",
+        )),
     };
     let input = match &exec.input {
         Input::Null => null(),
@@ -332,7 +334,10 @@ fn child(plan: &Plan, above: RawFd) -> Result<(), Failure> {
         step(219, fs::write(file, "0"))?;
     }
     if let Some(score) = exec.oom_score_adjust {
-        step(206, fs::write("/proc/self/oom_score_adj", score.to_string()))?;
+        step(
+            206,
+            fs::write("/proc/self/oom_score_adj", score.to_string()),
+        )?;
     }
     if let Some(nice) = exec.nice {
         let done = unsafe { libc::setpriority(libc::PRIO_PROCESS as _, 0, nice) };
@@ -382,7 +387,10 @@ fn child(plan: &Plan, above: RawFd) -> Result<(), Failure> {
         command.arguments.clone()
     } else {
         // The name of the program is never taken away or split.
-        let (first, rest) = command.arguments.split_first().unwrap_or((&command.path, &[]));
+        let (first, rest) = command
+            .arguments
+            .split_first()
+            .unwrap_or((&command.path, &[]));
         let mut list = vec![first.clone()];
         list.extend(words::expand(rest, &environment));
         list
@@ -450,11 +458,17 @@ fn child(plan: &Plan, above: RawFd) -> Result<(), Failure> {
 fn set_identity(identity: &Identity) -> Result<(), Failure> {
     if let Some(gid) = identity.gid {
         let groups: Vec<libc::gid_t> = identity.groups.iter().map(|g| *g as libc::gid_t).collect();
-        step(216, sys::cvt(unsafe { libc::setgroups(groups.len() as _, groups.as_ptr()) }))?;
+        step(
+            216,
+            sys::cvt(unsafe { libc::setgroups(groups.len() as _, groups.as_ptr()) }),
+        )?;
         step(216, sys::cvt(unsafe { libc::setresgid(gid, gid, gid) }))?;
     } else if !identity.groups.is_empty() {
         let groups: Vec<libc::gid_t> = identity.groups.iter().map(|g| *g as libc::gid_t).collect();
-        step(216, sys::cvt(unsafe { libc::setgroups(groups.len() as _, groups.as_ptr()) }))?;
+        step(
+            216,
+            sys::cvt(unsafe { libc::setgroups(groups.len() as _, groups.as_ptr()) }),
+        )?;
     }
     if let Some(uid) = identity.uid {
         step(217, sys::cvt(unsafe { libc::setresuid(uid, uid, uid) }))?;
@@ -514,7 +528,10 @@ fn kinds(exec: &Exec) -> [(&crate::config::Directory, &'static str, &'static str
 pub fn make_directories(exec: &Exec, base: &Path) -> io::Result<Environment> {
     let mut environment = Environment::new();
     let list = kinds(exec);
-    if list.iter().all(|(directory, ..)| directory.names.is_empty()) {
+    if list
+        .iter()
+        .all(|(directory, ..)| directory.names.is_empty())
+    {
         return Ok(environment);
     }
     let identity = identity(exec).map_err(|Failure(_, text)| io::Error::other(text))?;
@@ -526,7 +543,8 @@ pub fn make_directories(exec: &Exec, base: &Path) -> io::Result<Environment> {
         for name in &directory.names {
             let shown = format!("{place}/{name}");
             let path = base.join(shown.trim_start_matches('/'));
-            let failed = |error: io::Error| io::Error::new(error.kind(), format!("{shown}: {error}"));
+            let failed =
+                |error: io::Error| io::Error::new(error.kind(), format!("{shown}: {error}"));
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o755)

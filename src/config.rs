@@ -435,7 +435,11 @@ impl std::fmt::Display for Address {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Address::Port(port) => {
-                write!(f, "{}", SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), *port))
+                write!(
+                    f,
+                    "{}",
+                    SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), *port)
+                )
             }
             Address::Inet(address) => write!(f, "{address}"),
             Address::Unix(path) => f.write_str(path),
@@ -520,22 +524,74 @@ pub enum Measure {
 
 /// The settings `Limit...=`, their numbers, and how a value is written.
 pub static LIMITS: [(&str, libc::c_int, Measure); 16] = [
-    ("LimitCPU", libc::RLIMIT_CPU as libc::c_int, Measure::Seconds),
-    ("LimitFSIZE", libc::RLIMIT_FSIZE as libc::c_int, Measure::Bytes),
-    ("LimitDATA", libc::RLIMIT_DATA as libc::c_int, Measure::Bytes),
-    ("LimitSTACK", libc::RLIMIT_STACK as libc::c_int, Measure::Bytes),
-    ("LimitCORE", libc::RLIMIT_CORE as libc::c_int, Measure::Bytes),
+    (
+        "LimitCPU",
+        libc::RLIMIT_CPU as libc::c_int,
+        Measure::Seconds,
+    ),
+    (
+        "LimitFSIZE",
+        libc::RLIMIT_FSIZE as libc::c_int,
+        Measure::Bytes,
+    ),
+    (
+        "LimitDATA",
+        libc::RLIMIT_DATA as libc::c_int,
+        Measure::Bytes,
+    ),
+    (
+        "LimitSTACK",
+        libc::RLIMIT_STACK as libc::c_int,
+        Measure::Bytes,
+    ),
+    (
+        "LimitCORE",
+        libc::RLIMIT_CORE as libc::c_int,
+        Measure::Bytes,
+    ),
     ("LimitRSS", libc::RLIMIT_RSS as libc::c_int, Measure::Bytes),
-    ("LimitNOFILE", libc::RLIMIT_NOFILE as libc::c_int, Measure::Count),
+    (
+        "LimitNOFILE",
+        libc::RLIMIT_NOFILE as libc::c_int,
+        Measure::Count,
+    ),
     ("LimitAS", libc::RLIMIT_AS as libc::c_int, Measure::Bytes),
-    ("LimitNPROC", libc::RLIMIT_NPROC as libc::c_int, Measure::Count),
-    ("LimitMEMLOCK", libc::RLIMIT_MEMLOCK as libc::c_int, Measure::Bytes),
-    ("LimitLOCKS", libc::RLIMIT_LOCKS as libc::c_int, Measure::Count),
-    ("LimitSIGPENDING", libc::RLIMIT_SIGPENDING as libc::c_int, Measure::Count),
-    ("LimitMSGQUEUE", libc::RLIMIT_MSGQUEUE as libc::c_int, Measure::Bytes),
+    (
+        "LimitNPROC",
+        libc::RLIMIT_NPROC as libc::c_int,
+        Measure::Count,
+    ),
+    (
+        "LimitMEMLOCK",
+        libc::RLIMIT_MEMLOCK as libc::c_int,
+        Measure::Bytes,
+    ),
+    (
+        "LimitLOCKS",
+        libc::RLIMIT_LOCKS as libc::c_int,
+        Measure::Count,
+    ),
+    (
+        "LimitSIGPENDING",
+        libc::RLIMIT_SIGPENDING as libc::c_int,
+        Measure::Count,
+    ),
+    (
+        "LimitMSGQUEUE",
+        libc::RLIMIT_MSGQUEUE as libc::c_int,
+        Measure::Bytes,
+    ),
     ("LimitNICE", libc::RLIMIT_NICE as libc::c_int, Measure::Nice),
-    ("LimitRTPRIO", libc::RLIMIT_RTPRIO as libc::c_int, Measure::Count),
-    ("LimitRTTIME", libc::RLIMIT_RTTIME as libc::c_int, Measure::Microseconds),
+    (
+        "LimitRTPRIO",
+        libc::RLIMIT_RTPRIO as libc::c_int,
+        Measure::Count,
+    ),
+    (
+        "LimitRTTIME",
+        libc::RLIMIT_RTTIME as libc::c_int,
+        Measure::Microseconds,
+    ),
 ];
 
 /// `4K`, `1.5G` or a number of bytes.
@@ -578,7 +634,10 @@ fn limit(text: &str, measure: &Measure) -> Option<u64> {
         Measure::Microseconds => timespan::parse(text)?.finite(),
         // `+5` and `-5` are a nice level, and a number is 20 minus that.
         Measure::Nice if text.starts_with(['+', '-']) => {
-            let nice = text.parse::<i64>().ok().filter(|n| (-20..=19).contains(n))?;
+            let nice = text
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (-20..=19).contains(n))?;
             u64::try_from(20 - nice).ok()
         }
         Measure::Nice => text.parse().ok(),
@@ -590,31 +649,103 @@ fn limit(text: &str, measure: &Measure) -> Option<u64> {
 /// Settings that systemd has and rustysd does not apply. A unit with one runs,
 /// and the log says what is missing.
 pub const NOT_APPLIED: &[&str] = &[
-    "AppArmorProfile", "BindPaths", "BindReadOnlyPaths", "BlockIOAccounting", "CPUAccounting",
-    "CPUAffinity", "CPUSchedulingPolicy", "CPUSchedulingPriority", "CollectMode", "DeviceAllow",
-    "DevicePolicy", "DynamicUser", "ExecPaths", "ExecSearchPath", "FailureAction",
-    "FileDescriptorStoreMax", "IOAccounting", "IOSchedulingClass", "IOSchedulingPriority",
-    "IPAccounting", "IPAddressAllow", "IPAddressDeny", "InaccessiblePaths", "JobTimeoutSec",
-    "KeyringMode", "LoadCredential", "LoadCredentialEncrypted", "LockPersonality",
-    "ManagedOOMMemoryPressure", "ManagedOOMSwap", "MemoryAccounting", "MemoryDenyWriteExecute",
-    "MemoryPressureWatch", "MountAPIVFS", "MountFlags", "NoExecPaths", "OOMPolicy", "PAMName",
-    "Personality", "PrivateDevices", "PrivateIPC", "PrivateMounts", "PrivateNetwork", "PrivatePIDs",
-    "PrivateTmp", "PrivateUsers", "ProcSubset", "PropagatesReloadTo", "PropagatesStopTo",
-    "ProtectClock", "ProtectControlGroups", "ProtectHome", "ProtectHostname", "ProtectKernelLogs",
-    "ProtectKernelModules", "ProtectKernelTunables", "ProtectProc", "ProtectSystem",
-    "ReadOnlyPaths", "ReadWritePaths", "RestartMaxDelaySec", "RestartSteps",
-    "RestrictAddressFamilies", "RestrictFileSystems", "RestrictNamespaces", "RestrictRealtime",
-    "RestrictSUIDSGID", "RootImage", "SELinuxContext", "SecureBits", "SetCredential",
-    "StandardInputData", "StandardInputText", "StopWhenUnneeded", "SuccessAction",
-    "SystemCallArchitectures", "SystemCallErrorNumber", "SystemCallFilter", "SystemCallLog",
-    "TTYVTDisallocate", "TasksAccounting", "TemporaryFileSystem", "TimerSlackNSec",
-    "TimeoutAbortSec", "UpheldBy", "Upholds", "WakeSystem",
+    "AppArmorProfile",
+    "BindPaths",
+    "BindReadOnlyPaths",
+    "BlockIOAccounting",
+    "CPUAccounting",
+    "CPUAffinity",
+    "CPUSchedulingPolicy",
+    "CPUSchedulingPriority",
+    "CollectMode",
+    "DeviceAllow",
+    "DevicePolicy",
+    "DynamicUser",
+    "ExecPaths",
+    "ExecSearchPath",
+    "FailureAction",
+    "FileDescriptorStoreMax",
+    "IOAccounting",
+    "IOSchedulingClass",
+    "IOSchedulingPriority",
+    "IPAccounting",
+    "IPAddressAllow",
+    "IPAddressDeny",
+    "InaccessiblePaths",
+    "JobTimeoutSec",
+    "KeyringMode",
+    "LoadCredential",
+    "LoadCredentialEncrypted",
+    "LockPersonality",
+    "ManagedOOMMemoryPressure",
+    "ManagedOOMSwap",
+    "MemoryAccounting",
+    "MemoryDenyWriteExecute",
+    "MemoryPressureWatch",
+    "MountAPIVFS",
+    "MountFlags",
+    "NoExecPaths",
+    "OOMPolicy",
+    "PAMName",
+    "Personality",
+    "PrivateDevices",
+    "PrivateIPC",
+    "PrivateMounts",
+    "PrivateNetwork",
+    "PrivatePIDs",
+    "PrivateTmp",
+    "PrivateUsers",
+    "ProcSubset",
+    "PropagatesReloadTo",
+    "PropagatesStopTo",
+    "ProtectClock",
+    "ProtectControlGroups",
+    "ProtectHome",
+    "ProtectHostname",
+    "ProtectKernelLogs",
+    "ProtectKernelModules",
+    "ProtectKernelTunables",
+    "ProtectProc",
+    "ProtectSystem",
+    "ReadOnlyPaths",
+    "ReadWritePaths",
+    "RestartMaxDelaySec",
+    "RestartSteps",
+    "RestrictAddressFamilies",
+    "RestrictFileSystems",
+    "RestrictNamespaces",
+    "RestrictRealtime",
+    "RestrictSUIDSGID",
+    "RootImage",
+    "SELinuxContext",
+    "SecureBits",
+    "SetCredential",
+    "StandardInputData",
+    "StandardInputText",
+    "StopWhenUnneeded",
+    "SuccessAction",
+    "SystemCallArchitectures",
+    "SystemCallErrorNumber",
+    "SystemCallFilter",
+    "SystemCallLog",
+    "TTYVTDisallocate",
+    "TasksAccounting",
+    "TemporaryFileSystem",
+    "TimerSlackNSec",
+    "TimeoutAbortSec",
+    "UpheldBy",
+    "Upholds",
+    "WakeSystem",
 ];
 
 /// Settings that have nothing to say to rustysd. They are not even logged:
 /// no utmp, no credentials, and PID 1 has mounted everything.
 pub const WITHOUT_EFFECT: &[&str] = &[
-    "ImportCredential", "RequiresMountsFor", "SourcePath", "UtmpIdentifier", "UtmpMode",
+    "ImportCredential",
+    "RequiresMountsFor",
+    "SourcePath",
+    "UtmpIdentifier",
+    "UtmpMode",
     "WantsMountsFor",
 ];
 
@@ -1073,7 +1204,8 @@ impl Reader<'_> {
                 return KNOWN;
             }
             for name in need(words::split(value))? {
-                let inside = !name.starts_with('/') && !name.split('/').any(|p| p == ".." || p.is_empty());
+                let inside =
+                    !name.starts_with('/') && !name.split('/').any(|p| p == ".." || p.is_empty());
                 if !inside || name.contains(':') {
                     return Err(format!("no name below the directory: {name}"));
                 }
@@ -1164,7 +1296,9 @@ impl Reader<'_> {
                 exec.identifier = optional(value);
                 KNOWN
             }
-            "SyslogFacility" => need(crate::syslog::facility(value)).map(|f| exec.facility = Some(f)),
+            "SyslogFacility" => {
+                need(crate::syslog::facility(value)).map(|f| exec.facility = Some(f))
+            }
             "SyslogLevel" => need(crate::syslog::level(value)).map(|l| exec.level = Some(l)),
             "SyslogLevelPrefix" => set_not(&mut exec.no_level_prefix, value),
             "UMask" => mode(value).map(|mask| exec.umask = Some(mask)),
@@ -1423,7 +1557,9 @@ impl Reader<'_> {
     fn read(&mut self, path: &str, text: &str) {
         let parsed = ini::parse(text);
         for (line, problem) in parsed.problems {
-            self.config.problems.push(format!("{path}:{line}: {problem}"));
+            self.config
+                .problems
+                .push(format!("{path}:{line}: {problem}"));
         }
         for entry in parsed.entries {
             let (section, key) = (entry.section.as_str(), entry.key.as_str());
@@ -1475,7 +1611,9 @@ fn condition(list: &mut Vec<Condition>, what: &str, assert: bool, value: &str) -
 
 fn memory_total() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let line = text.lines().find_map(|line| line.strip_prefix("MemTotal:"))?;
+    let line = text
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))?;
     let kilobytes: u64 = line.split_whitespace().next()?.parse().ok()?;
     kilobytes.checked_mul(1024)
 }
@@ -1540,16 +1678,20 @@ fn finish(config: &mut UnitConfig) -> Result<(), String> {
                         .to_string());
                 }
                 if service.start.len() > 1 {
-                    return Err("Service has more than one ExecStart= setting, which is only \
+                    return Err(
+                        "Service has more than one ExecStart= setting, which is only \
                                 allowed for Type=oneshot services. Refusing."
-                        .to_string());
+                            .to_string(),
+                    );
                 }
             } else if matches!(service.restart, Restart::Always | Restart::OnSuccess)
                 && !service.remain_after_exit
             {
-                return Err("Service has Restart= set to either always or on-success, which \
+                return Err(
+                    "Service has Restart= set to either always or on-success, which \
                             isn't allowed for Type=oneshot services. Refusing."
-                    .to_string());
+                        .to_string(),
+                );
             }
         }
         Kind::Socket => {
@@ -1566,9 +1708,11 @@ fn finish(config: &mut UnitConfig) -> Result<(), String> {
                         .to_string());
                 }
                 if config.socket.service.is_some() {
-                    return Err("Explicit service configuration for accepting socket units not \
+                    return Err(
+                        "Explicit service configuration for accepting socket units not \
                                 supported. Refusing."
-                        .to_string());
+                            .to_string(),
+                    );
                 }
             }
         }

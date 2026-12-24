@@ -46,10 +46,7 @@ fn number(
     Some(value)
 }
 
-fn escape(
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    word: &mut Vec<u8>,
-) -> Option<()> {
+fn escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, word: &mut Vec<u8>) -> Option<()> {
     let byte = match chars.next()? {
         'a' => 7,
         'b' => 8,
@@ -245,7 +242,9 @@ mod tests {
         assert_eq!(split("a'b'c ''").unwrap(), ["abc", ""]);
         assert_eq!(split(r"\x41\102\u00e9\s\t").unwrap(), ["ABé \t"]);
         assert_eq!(split(" ").unwrap(), Vec::<String>::new());
-        for bad in ["'a", "\"a", r"\q", r"\x4", "\\", r"\x00", r"\777", r"\uD800"] {
+        for bad in [
+            "'a", "\"a", r"\q", r"\x4", "\\", r"\x00", r"\777", r"\uD800",
+        ] {
             assert_eq!(split(bad), None, "{bad}");
         }
     }
@@ -260,9 +259,11 @@ mod tests {
     #[test]
     fn variables_as_in_the_manual() {
         let env = environment(&[("ONE", "one"), ("TWO", "two two")]);
-        let arguments: Vec<String> = ["$ONE", "$TWO", "${TWO}", "x${ONE}y", "$$ONE", "$NO", "${NO}", "a$ONE", "${"]
-            .map(String::from)
-            .to_vec();
+        let arguments: Vec<String> = [
+            "$ONE", "$TWO", "${TWO}", "x${ONE}y", "$$ONE", "$NO", "${NO}", "a$ONE", "${",
+        ]
+        .map(String::from)
+        .to_vec();
         assert_eq!(
             expand(&arguments, &env),
             ["one", "two", "two", "two two", "xoney", "$ONE", "", "a$ONE", "${"]
@@ -278,7 +279,12 @@ mod tests {
         let expanded = expand(&list[0], &environment(&[("OPTIONS", "")]));
         assert_eq!(
             expanded,
-            ["/usr/sbin/sshd", "-i", "-o", "AuthorizedKeysFile /ssh.keys .ssh/authorized_keys"]
+            [
+                "/usr/sbin/sshd",
+                "-i",
+                "-o",
+                "AuthorizedKeysFile /ssh.keys .ssh/authorized_keys"
+            ]
         );
     }
 

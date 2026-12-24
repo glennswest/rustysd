@@ -279,7 +279,10 @@ mod tests {
         };
         status.work(|| vec![unit.clone()]);
         let failed = status.set("Network", State::Failed, "no DHCP answer on eth0");
-        assert_eq!(failed.as_deref(), Some("Network failed: no DHCP answer on eth0"));
+        assert_eq!(
+            failed.as_deref(),
+            Some("Network failed: no DHCP answer on eth0")
+        );
         status.set("Storage", State::Working, "");
         let mut lines = Vec::new();
         for _ in 0..4 {

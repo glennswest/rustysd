@@ -4,9 +4,30 @@ const LEVELS: [&str; 8] = [
     "emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
 ];
 const FACILITIES: [&str; 24] = [
-    "kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv",
-    "ftp", "ntp", "security", "console", "solaris-cron", "local0", "local1", "local2", "local3",
-    "local4", "local5", "local6", "local7",
+    "kern",
+    "user",
+    "mail",
+    "daemon",
+    "auth",
+    "syslog",
+    "lpr",
+    "news",
+    "uucp",
+    "cron",
+    "authpriv",
+    "ftp",
+    "ntp",
+    "security",
+    "console",
+    "solaris-cron",
+    "local0",
+    "local1",
+    "local2",
+    "local3",
+    "local4",
+    "local5",
+    "local6",
+    "local7",
 ];
 
 pub const ERROR: u8 = 3;
@@ -121,7 +142,10 @@ mod tests {
         assert_eq!((m.identifier, m.pid), (Some("sshd"), Some(812)));
         assert_eq!(m.text, "Accepted publickey for root");
         let m = parse("<13>Dec  3 07:09:21 me: text: more");
-        assert_eq!((m.identifier, m.pid, m.text), (Some("me"), None, "text: more"));
+        assert_eq!(
+            (m.identifier, m.pid, m.text),
+            (Some("me"), None, "text: more")
+        );
         let m = parse("no tag at all");
         assert_eq!((m.level, m.identifier, m.text), (5, None, "no tag at all"));
         let m = parse("<999>x y: z");

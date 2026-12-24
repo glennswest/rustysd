@@ -6,7 +6,9 @@ use rustysd::calendar::Calendar;
 use rustysd::config::UnitConfig;
 use rustysd::control::{Reply, Request};
 use rustysd::journal::Record;
-use rustysd::{ini, install, journalctl, kmsg, names, specifiers, syslog, timespan, unitfile, words};
+use rustysd::{
+    ini, install, journalctl, kmsg, names, specifiers, syslog, timespan, unitfile, words,
+};
 use std::path::Path;
 
 struct Random(u64);
@@ -26,10 +28,59 @@ impl Random {
 
 /// Pieces that have a meaning somewhere.
 const PIECES: &[&str] = &[
-    "=", "\n", "\\\n", "[", "]", "[Service]", "[Unit]", "%", "%i", "%Z", "$", "${", "}", "$$", "\"", "'",
-    "\\x", "\\u12", "\\777", ";", " ; ", "#", "@", "@.", ".service", "-", "--", "~", "..", "/", "//", "*",
-    ",", ":", "0", "-1", "99999999999999999999", "18446744073709551615", "infinity", "é", "\u{0}",
-    "\u{10ffff}", "\t", "<6>", "<", "{", "}", "null", "Exec", "Condition", "=|!", "\r\n", " ",
+    "=",
+    "\n",
+    "\\\n",
+    "[",
+    "]",
+    "[Service]",
+    "[Unit]",
+    "%",
+    "%i",
+    "%Z",
+    "$",
+    "${",
+    "}",
+    "$$",
+    "\"",
+    "'",
+    "\\x",
+    "\\u12",
+    "\\777",
+    ";",
+    " ; ",
+    "#",
+    "@",
+    "@.",
+    ".service",
+    "-",
+    "--",
+    "~",
+    "..",
+    "/",
+    "//",
+    "*",
+    ",",
+    ":",
+    "0",
+    "-1",
+    "99999999999999999999",
+    "18446744073709551615",
+    "infinity",
+    "é",
+    "\u{0}",
+    "\u{10ffff}",
+    "\t",
+    "<6>",
+    "<",
+    "{",
+    "}",
+    "null",
+    "Exec",
+    "Condition",
+    "=|!",
+    "\r\n",
+    " ",
 ];
 
 fn damage(random: &mut Random, text: &str) -> String {
@@ -85,7 +136,16 @@ const UNITS: &[&str] = &[
 
 #[test]
 fn unit_files() {
-    let unit_names = ["a.service", "a@b\\x2dc.service", "a.socket", "a.timer", "a.target", "a.path", "@", ""];
+    let unit_names = [
+        "a.service",
+        "a@b\\x2dc.service",
+        "a.socket",
+        "a.timer",
+        "a.target",
+        "a.path",
+        "@",
+        "",
+    ];
     let mut number = 0;
     fuzz(60_000, UNITS, |text| {
         number += 1;
@@ -111,7 +171,9 @@ fn files_on_the_disk() {
     };
     let mut random = Random(7);
     for _ in 0..rounds(2_000) {
-        let bytes: Vec<u8> = (0..random.below(400)).map(|_| random.next() as u8).collect();
+        let bytes: Vec<u8> = (0..random.below(400))
+            .map(|_| random.next() as u8)
+            .collect();
         std::fs::write(base.join("a.service"), bytes).unwrap();
         let _ = UnitConfig::load(&paths, "a.service", &base);
         let _ = paths.state("a.service");
@@ -129,8 +191,16 @@ fn files_on_the_disk() {
 #[test]
 fn times() {
     let seeds = [
-        "Mon..Fri *-*-* 10:00", "*:0/15", "*-02~03", "Sat *-*~7/1", "2027-12-25 1:2:3 UTC", "weekly",
-        "*-*-1..7,9/2 18:00:00", "5min 20s", "1.5h", "2w 3d",
+        "Mon..Fri *-*-* 10:00",
+        "*:0/15",
+        "*-02~03",
+        "Sat *-*~7/1",
+        "2027-12-25 1:2:3 UTC",
+        "weekly",
+        "*-*-1..7,9/2 18:00:00",
+        "5min 20s",
+        "1.5h",
+        "2w 3d",
     ];
     fuzz(20_000, &seeds, |text| {
         let _ = timespan::parse(text);
@@ -172,8 +242,11 @@ fn messages() {
 #[test]
 fn words_and_names() {
     let seeds = [
-        "/bin/a \"b c\" 'd' \\x41 $A ${B} $$C ; /bin/b \\;", "A=1\nexport B='x y'\nC=\"d\\\ne\"\n",
-        "a-b@dev-disk\\x2dby.service", "/dev/disk/by-id/x y", "s[a-z]*d?.serv[!x]ce",
+        "/bin/a \"b c\" 'd' \\x41 $A ${B} $$C ; /bin/b \\;",
+        "A=1\nexport B='x y'\nC=\"d\\\ne\"\n",
+        "a-b@dev-disk\\x2dby.service",
+        "/dev/disk/by-id/x y",
+        "s[a-z]*d?.serv[!x]ce",
     ];
     let environment = [("A".to_string(), "x 'y".to_string())].into();
     fuzz(60_000, &seeds, |text| {
@@ -190,7 +263,11 @@ fn words_and_names() {
         let _ = names::glob(text, "sshd.service");
         let _ = names::glob("s*d*", text);
         let complete = names::complete(text);
-        let _ = (names::is_valid(&complete), names::template(&complete), names::path_of(&complete));
+        let _ = (
+            names::is_valid(&complete),
+            names::template(&complete),
+            names::path_of(&complete),
+        );
         let names = specifiers::Names {
             unit: text,
             path: text,

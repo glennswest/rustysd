@@ -70,7 +70,9 @@ fn time(text: &str, now: u64) -> Option<u64> {
         let mut date = Date::at(now / SECOND, false);
         (date.hour, date.minute, date.second) = (0, 0, 0);
         // Noon of the other day, whatever the clock did in between, and then midnight.
-        let noon = date.seconds(false)?.checked_add_signed(43200 - back * 86400)?;
+        let noon = date
+            .seconds(false)?
+            .checked_add_signed(43200 - back * 86400)?;
         let mut date = Date::at(noon, false);
         (date.hour, date.minute, date.second) = (0, 0, 0);
         date.seconds(false)?.checked_mul(SECOND)
@@ -97,7 +99,11 @@ fn time(text: &str, now: u64) -> Option<u64> {
         None => (text, false),
     };
     let mut words: Vec<&str> = text.split([' ', 'T']).collect();
-    if words.len() > 1 && words.first().is_some_and(|w| clock::weekday_from_name(w).is_some()) {
+    if words.len() > 1
+        && words
+            .first()
+            .is_some_and(|w| clock::weekday_from_name(w).is_some())
+    {
         words.remove(0);
     }
     let (day_text, clock_text) = match words.as_slice() {
@@ -576,7 +582,10 @@ fn show(options: &Options, directories: &[PathBuf], out: &mut impl Write) -> io:
             .map(|meta| meta.len())
             .sum();
         let size = crate::systemctl::size(size);
-        writeln!(out, "Archived and active journals take up {size} in the file system.")?;
+        writeln!(
+            out,
+            "Archived and active journals take up {size} in the file system."
+        )?;
         return Ok(0);
     }
     if options.list_boots {
@@ -644,7 +653,11 @@ fn show(options: &Options, directories: &[PathBuf], out: &mut impl Write) -> io:
         }
         count += kept.len();
     } else {
-        for record in reader.by_ref().filter(|record| options.wants(record)).take(limit) {
+        for record in reader
+            .by_ref()
+            .filter(|record| options.wants(record))
+            .take(limit)
+        {
             print(out, &record)?;
             count += 1;
         }
@@ -717,7 +730,9 @@ mod tests {
         assert_eq!(options("-e").lines, Some(1000));
         assert_eq!(options("-xeu a").units, ["a.service"]);
         assert_eq!(options("_PID=1").fields.len(), 1);
-        for bad in ["--nope", "-Z", "-u", "-p loud", "-o xml", "word", "A=1", "-n x", "-S x"] {
+        for bad in [
+            "--nope", "-Z", "-u", "-p loud", "-o xml", "word", "A=1", "-n x", "-S x",
+        ] {
             assert!(parse(&args(bad), 0).is_err(), "{bad}");
         }
     }
@@ -734,7 +749,10 @@ mod tests {
                     _ => "",
                 };
                 let arg = format!("--{name}{value}");
-                assert!(parse(std::slice::from_ref(&arg), SECOND * 1_000_000).is_ok(), "{arg}");
+                assert!(
+                    parse(std::slice::from_ref(&arg), SECOND * 1_000_000).is_ok(),
+                    "{arg}"
+                );
             }
         }
     }
@@ -753,7 +771,16 @@ mod tests {
         let (yesterday, today) = (at("yesterday").unwrap(), at("today").unwrap());
         assert!((82_800..=90_000).contains(&(today - yesterday)));
         assert!(at("tomorrow").unwrap() > at("today").unwrap());
-        for bad in ["", "2026-13-01", "2026-02-30", "25:00", "x", "1-2", "a b c", "é"] {
+        for bad in [
+            "",
+            "2026-13-01",
+            "2026-02-30",
+            "25:00",
+            "x",
+            "1-2",
+            "a b c",
+            "é",
+        ] {
             assert_eq!(at(bad), None, "{bad}");
         }
     }
@@ -813,8 +840,14 @@ mod tests {
         for (name, expected) in [
             ("short-iso", "2026-12-23T23:39:21+00:00 host sshd[812]: Hi"),
             ("short-precise", "Dec 23 23:39:21.946103 host sshd[812]: Hi"),
-            ("short-iso-precise", "2026-12-23T23:39:21.946103+00:00 host sshd[812]: Hi"),
-            ("short-full", "Wed 2026-12-23 23:39:21 UTC host sshd[812]: Hi"),
+            (
+                "short-iso-precise",
+                "2026-12-23T23:39:21.946103+00:00 host sshd[812]: Hi",
+            ),
+            (
+                "short-full",
+                "Wed 2026-12-23 23:39:21 UTC host sshd[812]: Hi",
+            ),
             ("short-monotonic", "[    5.000123] host sshd[812]: Hi"),
             ("short-unix", "1798069161.946103 host sshd[812]: Hi"),
             ("cat", "Hi"),

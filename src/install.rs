@@ -60,7 +60,11 @@ impl Installer<'_> {
             fs::remove_file(link).map_err(|error| fail(&error))?;
         }
         symlink(file, link).map_err(|error| fail(&error))?;
-        let text = format!("Created symlink '{}' → '{}'.", link.display(), file.display());
+        let text = format!(
+            "Created symlink '{}' → '{}'.",
+            link.display(),
+            file.display()
+        );
         self.messages.push(text);
         Ok(())
     }
@@ -93,7 +97,12 @@ impl Installer<'_> {
                 .wanted_by
                 .iter()
                 .map(|target| (target, "wants"))
-                .chain(install.required_by.iter().map(|target| (target, "requires")));
+                .chain(
+                    install
+                        .required_by
+                        .iter()
+                        .map(|target| (target, "requires")),
+                );
             for (target, kind) in targets {
                 if !names::is_valid(target) {
                     return Err(format!("Unit {name}: no name of a unit: {target}"));
@@ -217,7 +226,10 @@ mod tests {
     #[test]
     fn enabling_and_disabling() {
         let place = Place::new(&[
-            ("a.service", "[Install]\nWantedBy=multi-user.target\nAlias=b.service\nAlso=a.socket\n"),
+            (
+                "a.service",
+                "[Install]\nWantedBy=multi-user.target\nAlias=b.service\nAlso=a.socket\n",
+            ),
             ("a.socket", "[Install]\nRequiredBy=sockets.target\n"),
             ("s.service", "[Service]\nExecStart=/bin/x\n"),
         ]);
@@ -228,7 +240,10 @@ mod tests {
         assert_eq!(place.paths.state("a.service"), "enabled");
         assert_eq!(place.paths.state("a.socket"), "enabled");
         assert_eq!(place.paths.state("b.service"), "alias");
-        assert_eq!(place.paths.linked("sockets.target", "requires"), ["a.socket"]);
+        assert_eq!(
+            place.paths.linked("sockets.target", "requires"),
+            ["a.socket"]
+        );
         // A second time there is nothing to do.
         let mut installer = place.installer();
         assert!(installer.enable("a.service").unwrap());
@@ -245,7 +260,10 @@ mod tests {
     fn templates_need_an_instance() {
         let place = Place::new(&[
             ("t@.service", "[Install]\nWantedBy=getty.target\n"),
-            ("d@.service", "[Install]\nWantedBy=getty.target\nDefaultInstance=one\n"),
+            (
+                "d@.service",
+                "[Install]\nWantedBy=getty.target\nDefaultInstance=one\n",
+            ),
             ("k@.service", "[Install]\nWantedBy=%i.target\n"),
         ]);
         let mut installer = place.installer();
@@ -259,7 +277,10 @@ mod tests {
         );
         assert_eq!(place.paths.linked("x.target", "wants"), ["k@x.service"]);
         installer.disable("t@tty1.service").unwrap();
-        assert_eq!(place.paths.linked("getty.target", "wants"), ["d@one.service"]);
+        assert_eq!(
+            place.paths.linked("getty.target", "wants"),
+            ["d@one.service"]
+        );
     }
 
     #[test]

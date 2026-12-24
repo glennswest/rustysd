@@ -248,7 +248,10 @@ impl Reader {
         for (path, boot) in files(&self.directories) {
             let same_name = |known: &PathBuf| known.file_name() == path.file_name();
             if self.done.iter().any(same_name)
-                || self.current.as_ref().is_some_and(|(known, ..)| same_name(known))
+                || self
+                    .current
+                    .as_ref()
+                    .is_some_and(|(known, ..)| same_name(known))
                 || self.boot.as_ref().is_some_and(|wanted| *wanted != boot)
             {
                 continue;
@@ -369,7 +372,10 @@ mod tests {
         assert_eq!(messages(&mut reader), ["five"]);
         let mut of_boot = Reader::new(&[base.clone()], Some(boot.clone()));
         assert_eq!(messages(&mut of_boot), ["one\ntwo", "three"]);
-        assert_eq!(tail(&[base.clone()], &boot, "a.service", 1)[0].message, "three");
+        assert_eq!(
+            tail(&[base.clone()], &boot, "a.service", 1)[0].message,
+            "three"
+        );
         assert!(tail(&[base.clone()], &boot, "b.service", 1).is_empty());
         let mut end = Reader::new(&[base.clone()], None);
         end.skip_to_end();
@@ -431,7 +437,10 @@ mod tests {
         writer.write(&record("one"));
         fs::remove_file(&base).unwrap();
         writer.write(&record("two"));
-        assert_eq!(messages(&mut Reader::new(&[base.clone()], None)), ["one", "two"]);
+        assert_eq!(
+            messages(&mut Reader::new(&[base.clone()], None)),
+            ["one", "two"]
+        );
         fs::remove_dir_all(base).unwrap();
     }
 }

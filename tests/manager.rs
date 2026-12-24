@@ -74,7 +74,12 @@ impl System {
             .arg(format!("--directory-base={}", at("root")))
             .arg(format!("--status-socket={}", at("boot-status.sock")))
             .arg(format!("--syslog-socket={}", at("syslog")))
-            .args(["--no-kernel-log", "--no-cgroups", "--no-console", "--forward=none"])
+            .args([
+                "--no-kernel-log",
+                "--no-cgroups",
+                "--no-console",
+                "--forward=none",
+            ])
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
@@ -118,12 +123,15 @@ impl System {
     }
 
     fn property(&self, unit: &str, name: &str) -> String {
-        self.ok(&format!("show -P {name} {unit}")).trim_end().to_string()
+        self.ok(&format!("show -P {name} {unit}"))
+            .trim_end()
+            .to_string()
     }
 
     fn log(&self, line: &str) -> String {
         let args = format!("-o cat -q {line}");
-        self.output("journalctl", &args.split_whitespace().collect::<Vec<_>>()).out
+        self.output("journalctl", &args.split_whitespace().collect::<Vec<_>>())
+            .out
     }
 
     fn read(&self, name: &str) -> String {
@@ -234,7 +242,10 @@ fn helper() {
             }
         }
         "watchdog" => {
-            assert_eq!(std::env::var("WATCHDOG_PID").unwrap(), std::process::id().to_string());
+            assert_eq!(
+                std::env::var("WATCHDOG_PID").unwrap(),
+                std::process::id().to_string()
+            );
             notify("READY=1");
             for _ in 0..5 {
                 std::thread::sleep(Duration::from_millis(200));
@@ -244,7 +255,10 @@ fn helper() {
             forever();
         }
         "sockets" => {
-            assert_eq!(std::env::var("LISTEN_PID").unwrap(), std::process::id().to_string());
+            assert_eq!(
+                std::env::var("LISTEN_PID").unwrap(),
+                std::process::id().to_string()
+            );
             assert_eq!(std::env::var("LISTEN_FDS").unwrap(), "2");
             println!("names {}", std::env::var("LISTEN_FDNAMES").unwrap());
             let listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(3) };
@@ -256,7 +270,9 @@ fn helper() {
         "syslog" => {
             let socket = UnixDatagram::unbound().unwrap();
             let text = "<35>Dec 23 17:39:21 tester[77]: from syslog";
-            socket.send_to(text.as_bytes(), base.join("syslog")).unwrap();
+            socket
+                .send_to(text.as_bytes(), base.join("syslog"))
+                .unwrap();
             forever();
         }
         other => panic!("no helper {other}"),
@@ -283,11 +299,20 @@ fn units_start_in_order_and_stop_in_the_reverse() {
         ("a.service", &a),
         ("b.service", &b),
         ("c.service", &c),
-        ("test.target", "[Unit]\nWants=c.service b.service nosuch.service bad.service\n"),
-        ("bad.service", "[Service]\nnonsense\nType=what\n[broken\n\u{1}\n"),
+        (
+            "test.target",
+            "[Unit]\nWants=c.service b.service nosuch.service bad.service\n",
+        ),
+        (
+            "bad.service",
+            "[Service]\nnonsense\nType=what\n[broken\n\u{1}\n",
+        ),
     ]);
     assert_eq!(system.read("order"), "a\nb\nc\n");
-    assert_eq!(system.ok("is-active test.target b.service"), "active\nactive\n");
+    assert_eq!(
+        system.ok("is-active test.target b.service"),
+        "active\nactive\n"
+    );
     assert_eq!(system.property("b.service", "SubState"), "exited");
     // What is required takes along what requires it.
     system.ok("stop a.service");
@@ -313,23 +338,36 @@ fn a_failure_is_told_and_does_not_stop_the_others() {
     assert_eq!(system.property("needs.service", "ActiveState"), "inactive");
     assert_eq!(system.property("fail.service", "ExecMainStatus"), "7");
     assert_eq!(system.property("none.service", "ExecMainStatus"), "203");
-    assert!(system.log("-u none.service").contains("Failed at step EXEC spawning /nonexistent/program: No such file"));
-    assert!(system.log("-u needs.service").contains("Dependency failed for"));
+    assert!(system
+        .log("-u none.service")
+        .contains("Failed at step EXEC spawning /nonexistent/program: No such file"));
+    assert!(system
+        .log("-u needs.service")
+        .contains("Dependency failed for"));
     assert_eq!(system.systemctl("is-system-running").out, "degraded\n");
     assert_eq!(system.systemctl("is-failed fail.service").code, 0);
 
     let status = system.systemctl("status fail.service");
     assert_eq!(status.code, 3);
     assert!(status.out.starts_with("× fail.service"), "{}", status.out);
-    assert!(status.out.contains("Active: failed (Result: exit-code) since"));
+    assert!(status
+        .out
+        .contains("Active: failed (Result: exit-code) since"));
     assert!(status.out.contains("(code=exited, status=7/NOTRUNNING)"));
     assert!(status.out.contains("oh no"));
 
     let start = system.systemctl("start fail.service");
     assert_eq!(start.code, 1);
-    assert!(start.err.contains("Job for fail.service failed because the control process exited with error code."));
+    assert!(start.err.contains(
+        "Job for fail.service failed because the control process exited with error code."
+    ));
     let start = system.systemctl("start needs.service");
-    assert!(start.err.contains("A dependency job for needs.service failed."), "{start:?}");
+    assert!(
+        start
+            .err
+            .contains("A dependency job for needs.service failed."),
+        "{start:?}"
+    );
     let failed = system.ok("list-units --failed --no-legend --plain");
     assert!(failed.contains("fail.service") && !failed.contains("good.service"));
     system.ok("reset-failed");
@@ -340,10 +378,16 @@ fn a_failure_is_told_and_does_not_stop_the_others() {
 fn answers_about_units_that_do_not_exist() {
     let system = System::start(&[("a.service", SLEEP)]);
     let output = system.systemctl("status nosuch.service");
-    assert_eq!((output.code, output.err.trim_end()), (4, "Unit nosuch.service could not be found."));
+    assert_eq!(
+        (output.code, output.err.trim_end()),
+        (4, "Unit nosuch.service could not be found.")
+    );
     let output = system.systemctl("start nosuch");
     assert_eq!(output.code, 5);
-    assert_eq!(output.err.trim_end(), "Failed to start nosuch.service: Unit nosuch.service not found.");
+    assert_eq!(
+        output.err.trim_end(),
+        "Failed to start nosuch.service: Unit nosuch.service not found."
+    );
     assert_eq!(system.systemctl("is-active nosuch").code, 4);
     let output = system.systemctl("is-active a");
     assert_eq!((output.code, output.out.as_str()), (3, "inactive\n"));
@@ -376,7 +420,9 @@ fn a_service_comes_back_until_the_limit() {
     system.wait_for_state("b.service", "failed");
     assert_eq!(system.property("b.service", "Result"), "start-limit-hit");
     assert_eq!(system.property("b.service", "NRestarts"), "3");
-    assert!(system.log("-u b").contains("Start request repeated too quickly."));
+    assert!(system
+        .log("-u b")
+        .contains("Start request repeated too quickly."));
     assert_eq!(system.systemctl("start b").code, 1);
     system.ok("reset-failed b");
     system.ok("start b");
@@ -414,21 +460,35 @@ fn a_service_says_when_it_is_ready() {
     system.wait_for_state("w.service", "failed");
     assert_eq!(system.property("w.service", "Result"), "watchdog");
     let log = system.log("-u w");
-    let (pings, timeout) = (log.find("no more pings").unwrap(), log.find("Watchdog timeout").unwrap());
+    let (pings, timeout) = (
+        log.find("no more pings").unwrap(),
+        log.find("Watchdog timeout").unwrap(),
+    );
     assert!(pings < timeout, "{log}");
 
     assert_eq!(system.systemctl("start early").code, 1);
     assert_eq!(system.property("early.service", "Result"), "protocol");
     let start = system.systemctl("start slow");
-    assert!(start.err.contains("because a timeout was exceeded"), "{start:?}");
+    assert!(
+        start.err.contains("because a timeout was exceeded"),
+        "{start:?}"
+    );
 }
 
 #[test]
 fn a_forking_service_is_followed_by_its_pid_file() {
     let fork = "sleep 1000 & echo $! > @BASE@/pid";
     let system = System::start(&[
-        ("a.service", &format!("[Service]\nType=forking\nPIDFile=@BASE@/pid\nExecStart=/bin/sh -c '{fork}'\n")),
-        ("g.service", "[Service]\nType=forking\nExecStart=/bin/sh -c 'sleep 1000 &'\n"),
+        (
+            "a.service",
+            &format!(
+                "[Service]\nType=forking\nPIDFile=@BASE@/pid\nExecStart=/bin/sh -c '{fork}'\n"
+            ),
+        ),
+        (
+            "g.service",
+            "[Service]\nType=forking\nExecStart=/bin/sh -c 'sleep 1000 &'\n",
+        ),
     ]);
     system.ok("start a g");
     let pid = system.read("pid").trim().to_string();
@@ -491,7 +551,10 @@ fn a_socket_starts_its_service() {
     assert_eq!(system.ok("list-units --all --no-legend --plain e@*"), "");
     assert_eq!(system.log("-u e@.service -t sh"), "log\nlog\n");
     let sockets = system.ok("list-sockets");
-    assert!(sockets.contains("s.socket") && sockets.contains("e@.service"), "{sockets}");
+    assert!(
+        sockets.contains("s.socket") && sockets.contains("e@.service"),
+        "{sockets}"
+    );
     system.ok("stop s.socket");
     assert!(!system.path("s").exists());
 }
@@ -500,12 +563,18 @@ fn a_socket_starts_its_service() {
 fn a_socket_gives_up_on_a_service_that_does_not_start() {
     let system = System::start(&[
         ("s.socket", "[Socket]\nListenStream=@BASE@/s\n"),
-        ("s.service", "[Service]\nType=oneshot\nExecStart=/bin/false\n"),
+        (
+            "s.service",
+            "[Service]\nType=oneshot\nExecStart=/bin/false\n",
+        ),
     ]);
     system.ok("start s.socket");
     let _client = UnixStream::connect(system.path("s")).unwrap();
     system.wait_for_state("s.socket", "failed");
-    assert_eq!(system.property("s.socket", "Result"), "service-start-limit-hit");
+    assert_eq!(
+        system.property("s.socket", "Result"),
+        "service-start-limit-hit"
+    );
 }
 
 #[test]
@@ -513,18 +582,41 @@ fn timers_start_their_units() {
     let count = |name: &str| {
         format!("[Service]\nType=oneshot\nExecStart=/bin/sh -c 'echo x >> @BASE@/{name}'\n")
     };
-    let (soon, often, every, missed) = (count("soon"), count("often"), count("every"), count("missed"));
+    let (soon, often, every, missed) = (
+        count("soon"),
+        count("often"),
+        count("every"),
+        count("missed"),
+    );
     let mut system = System::new(&[
-        ("test.target", "[Unit]\nWants=soon.timer often.timer every.timer missed.timer later.timer\n"),
-        ("soon.timer", "[Timer]\nOnActiveSec=100ms\nRemainAfterElapse=no\n"),
+        (
+            "test.target",
+            "[Unit]\nWants=soon.timer often.timer every.timer missed.timer later.timer\n",
+        ),
+        (
+            "soon.timer",
+            "[Timer]\nOnActiveSec=100ms\nRemainAfterElapse=no\n",
+        ),
         ("soon.service", &soon),
-        ("often.timer", "[Timer]\nOnStartupSec=100ms\nOnUnitActiveSec=200ms\n"),
-        ("often.service", &format!("[Unit]\nStartLimitIntervalSec=0\n{often}")),
+        (
+            "often.timer",
+            "[Timer]\nOnStartupSec=100ms\nOnUnitActiveSec=200ms\n",
+        ),
+        (
+            "often.service",
+            &format!("[Unit]\nStartLimitIntervalSec=0\n{often}"),
+        ),
         ("every.timer", "[Timer]\nOnCalendar=*:*:*\n"),
         ("every.service", &every),
-        ("missed.timer", "[Timer]\nOnCalendar=yearly\nPersistent=yes\n"),
+        (
+            "missed.timer",
+            "[Timer]\nOnCalendar=yearly\nPersistent=yes\n",
+        ),
         ("missed.service", &missed),
-        ("later.timer", "[Timer]\nOnCalendar=yearly\nPersistent=yes\nUnit=soon.service\n"),
+        (
+            "later.timer",
+            "[Timer]\nOnCalendar=yearly\nPersistent=yes\nUnit=soon.service\n",
+        ),
     ]);
     // The last run of this one was two years ago.
     fs::create_dir_all(system.path("stamps")).unwrap();
@@ -543,10 +635,18 @@ fn timers_start_their_units() {
     assert!(system.path("stamps/stamp-later.timer").exists());
     let timers = system.ok("list-timers");
     assert!(timers.starts_with("NEXT"), "{timers}");
-    assert!(timers.contains("missed.timer") && timers.contains("timers listed."), "{timers}");
+    assert!(
+        timers.contains("missed.timer") && timers.contains("timers listed."),
+        "{timers}"
+    );
     let status = system.ok("status missed.timer");
-    assert!(status.contains("Trigger: ") && status.contains(" left"), "{status}");
-    assert!(system.property("missed.timer", "LastTriggerUSec").contains("20"));
+    assert!(
+        status.contains("Trigger: ") && status.contains(" left"),
+        "{status}"
+    );
+    assert!(system
+        .property("missed.timer", "LastTriggerUSec")
+        .contains("20"));
 }
 
 #[test]
@@ -577,7 +677,10 @@ fn a_stop_ends_every_process() {
     rustysd::sys::kill(system.read("left").trim().parse().unwrap(), libc::SIGKILL).unwrap();
     let pid = system.property("post.service", "MainPID");
     system.ok("stop post");
-    assert_eq!(system.read("post"), format!("stop {pid}\nsuccess killed TERM\n"));
+    assert_eq!(
+        system.read("post"),
+        format!("stop {pid}\nsuccess killed TERM\n")
+    );
 }
 
 #[test]
@@ -595,7 +698,10 @@ fn conditions_skip_and_asserts_fail() {
     system.ok("is-active b");
     assert_eq!(system.systemctl("is-active a").out, "inactive\n");
     let status = system.systemctl("status a").out;
-    assert!(status.contains("Condition: start condition unmet at "), "{status}");
+    assert!(
+        status.contains("Condition: start condition unmet at "),
+        "{status}"
+    );
     assert_eq!(system.systemctl("start c").code, 1);
     system.ok("start d");
     assert_eq!(system.property("d.service", "ActiveState"), "inactive");
@@ -621,15 +727,27 @@ fn what_services_say_is_in_the_log() {
     assert_eq!(system.log("-u q -t echo"), "");
     assert_eq!(system.read("file"), "one\ntwo\n");
     system.wait_for_log("s", "from syslog");
-    let line = system.output("journalctl", &["-t", "tester", "-o", "json"]).out;
+    let line = system
+        .output("journalctl", &["-t", "tester", "-o", "json"])
+        .out;
     let value: serde_json::Value = serde_json::from_str(&line).unwrap();
     assert_eq!(value["PRIORITY"], "3");
     assert_eq!(value["_SYSTEMD_UNIT"], "s.service");
     let log = system.log("-b -u a");
     assert!(log.contains("Starting a.service - a.service..."), "{log}");
     assert!(log.contains("Finished a.service - a.service."), "{log}");
-    assert_eq!(system.output("journalctl", &["-u", "nosuch"]).out, "-- No entries --\n");
-    assert_eq!(system.output("journalctl", &["--list-boots"]).out.lines().count(), 2);
+    assert_eq!(
+        system.output("journalctl", &["-u", "nosuch"]).out,
+        "-- No entries --\n"
+    );
+    assert_eq!(
+        system
+            .output("journalctl", &["--list-boots"])
+            .out
+            .lines()
+            .count(),
+        2
+    );
 
     // `journalctl -f` shows what comes while it runs.
     let mut follow = system
@@ -640,7 +758,10 @@ fn what_services_say_is_in_the_log() {
     std::thread::sleep(Duration::from_millis(500));
     system.ok("restart a");
     let reader = BufReader::new(follow.stdout.take().unwrap());
-    let found = reader.lines().map_while(Result::ok).any(|line| line == "plain");
+    let found = reader
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line == "plain");
     follow.kill().unwrap();
     follow.wait().unwrap();
     assert!(found);
@@ -653,7 +774,11 @@ fn the_boot_is_reported() {
         ("net.service", "[Unit]\nDescription=DHCP\nBefore=network-online.target\n[Service]\nType=oneshot\nExecStart=/bin/sh -c 'sleep 0.3; echo no DHCP answer on eth0 >&2; exit 1'\n"),
         ("web.service", SLEEP),
     ]);
-    fs::write(system.path("boot-status"), "{\"stage\":\"Hardware\",\"state\":\"done\"}\n").unwrap();
+    fs::write(
+        system.path("boot-status"),
+        "{\"stage\":\"Hardware\",\"state\":\"done\"}\n",
+    )
+    .unwrap();
     system.run();
     let stages = system.read("boot-status");
     let stage = |name: &str| -> serde_json::Value {
@@ -671,10 +796,12 @@ fn the_boot_is_reported() {
     assert!(!stages.contains("Desktop"));
 
     let stream = UnixStream::connect(system.path("boot-status.sock")).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let mut lines = BufReader::new(stream).lines().map(|line| {
-        serde_json::from_str::<serde_json::Value>(&line.unwrap()).unwrap()
-    });
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut lines = BufReader::new(stream)
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(&line.unwrap()).unwrap());
     assert_eq!(lines.next().unwrap()["stage"], "Hardware");
     assert!(lines.any(|line| line["unit"] == "web.service" && line["active"] == "active"));
     system.ok("stop web");
@@ -685,12 +812,27 @@ fn the_boot_is_reported() {
 fn relations_between_running_units() {
     let system = System::start(&[
         ("a.service", SLEEP),
-        ("bound.service", "[Unit]\nBindsTo=a.service\nAfter=a.service\n[Service]\nExecStart=/bin/sleep 1000\n"),
-        ("part.service", "[Unit]\nPartOf=a.service\n[Service]\nExecStart=/bin/sleep 1000\n"),
-        ("not.service", "[Unit]\nConflicts=a.service\n[Service]\nExecStart=/bin/sleep 1000\n"),
+        (
+            "bound.service",
+            "[Unit]\nBindsTo=a.service\nAfter=a.service\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
+        (
+            "part.service",
+            "[Unit]\nPartOf=a.service\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
+        (
+            "not.service",
+            "[Unit]\nConflicts=a.service\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
         ("x.service", SLEEP),
-        ("other.target", "[Unit]\nAllowIsolate=yes\nWants=x.service\n"),
-        ("stay.service", "[Unit]\nIgnoreOnIsolate=yes\n[Service]\nExecStart=/bin/sleep 1000\n"),
+        (
+            "other.target",
+            "[Unit]\nAllowIsolate=yes\nWants=x.service\n",
+        ),
+        (
+            "stay.service",
+            "[Unit]\nIgnoreOnIsolate=yes\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
     ]);
     system.ok("start bound part");
     let pid = system.property("part.service", "MainPID");
@@ -720,10 +862,22 @@ fn relations_between_running_units() {
 #[test]
 fn a_circle_of_orders_does_not_hang() {
     let system = System::start(&[
-        ("test.target", "[Unit]\nWants=a.service b.service c.service\n"),
-        ("a.service", "[Unit]\nAfter=b.service\n[Service]\nExecStart=/bin/sleep 1000\n"),
-        ("b.service", "[Unit]\nAfter=c.service\n[Service]\nExecStart=/bin/sleep 1000\n"),
-        ("c.service", "[Unit]\nAfter=a.service\n[Service]\nExecStart=/bin/sleep 1000\n"),
+        (
+            "test.target",
+            "[Unit]\nWants=a.service b.service c.service\n",
+        ),
+        (
+            "a.service",
+            "[Unit]\nAfter=b.service\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
+        (
+            "b.service",
+            "[Unit]\nAfter=c.service\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
+        (
+            "c.service",
+            "[Unit]\nAfter=a.service\n[Service]\nExecStart=/bin/sleep 1000\n",
+        ),
     ]);
     assert_eq!(system.ok("is-active a b c"), "active\nactive\nactive\n");
     assert!(system.log("").contains("Found an ordering cycle"));
@@ -732,8 +886,14 @@ fn a_circle_of_orders_does_not_hang() {
 #[test]
 fn unit_files_are_enabled_and_read_again() {
     let mut system = System::start(&[
-        ("a.service", "[Service]\nExecStart=/bin/sleep 1000\n[Install]\nWantedBy=test.target\n"),
-        ("a.service.d/more.conf", "[Unit]\nDescription=From the drop-in\n"),
+        (
+            "a.service",
+            "[Service]\nExecStart=/bin/sleep 1000\n[Install]\nWantedBy=test.target\n",
+        ),
+        (
+            "a.service.d/more.conf",
+            "[Unit]\nDescription=From the drop-in\n",
+        ),
     ]);
     assert_eq!(system.systemctl("is-enabled a").out, "disabled\n");
     let enable = system.systemctl("enable --now a");
@@ -742,17 +902,28 @@ fn unit_files_are_enabled_and_read_again() {
     assert_eq!(system.ok("is-enabled a"), "enabled\n");
     system.ok("is-active a");
     assert!(system.ok("status a").contains("Drop-In: "));
-    assert_eq!(system.property("a.service", "Description"), "From the drop-in");
+    assert_eq!(
+        system.property("a.service", "Description"),
+        "From the drop-in"
+    );
     let text = system.ok("cat a");
-    assert!(text.contains("more.conf\n[Unit]\nDescription=From"), "{text}");
-    assert!(system.ok("list-unit-files a.service").contains("a.service enabled"));
+    assert!(
+        text.contains("more.conf\n[Unit]\nDescription=From"),
+        "{text}"
+    );
+    assert!(system
+        .ok("list-unit-files a.service")
+        .contains("a.service enabled"));
 
     // The next start of the system starts it.
     assert_eq!(system.end(), 0);
     system.run();
     system.ok("is-active a");
 
-    system.write("a.service.d/more.conf", "[Unit]\nDescription=Changed, now\n");
+    system.write(
+        "a.service.d/more.conf",
+        "[Unit]\nDescription=Changed, now\n",
+    );
     assert!(system.ok("status a").contains("changed on disk"));
     let pid = system.property("a.service", "MainPID");
     system.signal(libc::SIGHUP);
@@ -817,8 +988,14 @@ fn users_of_services() {
 #[test]
 fn a_reload_runs_its_command() {
     let system = System::start(&[
-        ("a.service", "[Service]\nExecStart=/bin/sleep 1000\nExecReload=/bin/sh -c 'echo reload $MAINPID'\n"),
-        ("b.service", "[Service]\nExecStart=/bin/sleep 1000\nExecReload=/bin/false\n"),
+        (
+            "a.service",
+            "[Service]\nExecStart=/bin/sleep 1000\nExecReload=/bin/sh -c 'echo reload $MAINPID'\n",
+        ),
+        (
+            "b.service",
+            "[Service]\nExecStart=/bin/sleep 1000\nExecReload=/bin/false\n",
+        ),
         ("c.service", SLEEP),
     ]);
     system.ok("start a b c");
@@ -828,7 +1005,9 @@ fn a_reload_runs_its_command() {
     assert_eq!(system.systemctl("reload b").code, 1);
     system.ok("is-active b");
     let reload = system.systemctl("reload c");
-    assert!(reload.err.contains("Job type reload is not applicable for unit c.service."));
+    assert!(reload
+        .err
+        .contains("Job type reload is not applicable for unit c.service."));
     let pid = system.property("c.service", "MainPID");
     system.ok("reload-or-restart c");
     assert_ne!(system.property("c.service", "MainPID"), pid);
@@ -887,7 +1066,10 @@ fn questions_that_make_no_sense() {
 #[test]
 fn units_are_checked_without_running_them() {
     let system = System::new(&[
-        ("a.service", "[Service]\nExecStart=/bin/x\nPrivateTmp=yes\nOops=1\n"),
+        (
+            "a.service",
+            "[Service]\nExecStart=/bin/x\nPrivateTmp=yes\nOops=1\n",
+        ),
         ("b.service", "[Service]\nType=dbus\nExecStart=/bin/x\n"),
     ]);
     let check = |name: &str| {
@@ -896,7 +1078,10 @@ fn units_are_checked_without_running_them() {
             .arg(format!("--check={name}"))
             .output()
             .unwrap();
-        (output.status.code(), String::from_utf8(output.stdout).unwrap())
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+        )
     };
     let (code, text) = check("a");
     assert_eq!(code, Some(0));

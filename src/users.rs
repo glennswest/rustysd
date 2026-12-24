@@ -99,7 +99,8 @@ fn groups_in(groups: &str, name: &str) -> Vec<u32> {
 mod tests {
     use super::*;
 
-    const PASSWD: &str = "root:x:0:0:root:/root:/bin/sh\nbroken\n:x:1:1::/:\nweb:x:80:81:Web:/srv:/bin/false\n";
+    const PASSWD: &str =
+        "root:x:0:0:root:/root:/bin/sh\nbroken\n:x:1:1::/:\nweb:x:80:81:Web:/srv:/bin/false\n";
     const GROUP: &str = "root:x:0:\nweb:x:81:\nadm:x:4:web,root\nbad:x:y:\n";
 
     #[test]

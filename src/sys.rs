@@ -298,7 +298,10 @@ pub fn catch_signals(signals: &[i32]) -> io::Result<OwnedFd> {
     set_nonblocking(reader.as_raw_fd())?;
     set_nonblocking(writer.as_raw_fd())?;
     // The handler has the writer from now on.
-    WAKE.store(std::os::fd::IntoRawFd::into_raw_fd(writer), Ordering::SeqCst);
+    WAKE.store(
+        std::os::fd::IntoRawFd::into_raw_fd(writer),
+        Ordering::SeqCst,
+    );
     for signal in signals {
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
@@ -417,7 +420,11 @@ pub fn receive(fd: RawFd, buffer: &mut [u8]) -> io::Result<(usize, i32)> {
         message.msg_iovlen = 1;
         message.msg_control = control.as_mut_ptr().cast();
         message.msg_controllen = std::mem::size_of_val(&control) as _;
-        let count = libc::recvmsg(fd, &mut message, libc::MSG_DONTWAIT | libc::MSG_CMSG_CLOEXEC);
+        let count = libc::recvmsg(
+            fd,
+            &mut message,
+            libc::MSG_DONTWAIT | libc::MSG_CMSG_CLOEXEC,
+        );
         let count = usize::try_from(count).map_err(|_| io::Error::last_os_error())?;
         let mut pid = 0;
         let mut header = libc::CMSG_FIRSTHDR(&message);
@@ -427,8 +434,8 @@ pub fn receive(fd: RawFd, buffer: &mut [u8]) -> io::Result<(usize, i32)> {
             if level == libc::SOL_SOCKET && kind == libc::SCM_CREDENTIALS {
                 pid = std::ptr::read_unaligned(data.cast::<libc::ucred>()).pid;
             } else if level == libc::SOL_SOCKET && kind == libc::SCM_RIGHTS {
-                let length = ((*header).cmsg_len as usize)
-                    .saturating_sub(data as usize - header as usize);
+                let length =
+                    ((*header).cmsg_len as usize).saturating_sub(data as usize - header as usize);
                 for index in 0..length / std::mem::size_of::<RawFd>() {
                     libc::close(std::ptr::read_unaligned(data.cast::<RawFd>().add(index)));
                 }
@@ -519,7 +526,16 @@ mod tests {
         assert_eq!(parse_signal("9"), Some(9));
         assert_eq!(parse_signal("SIGRTMIN+5"), Some(39));
         assert_eq!(parse_signal("RTMAX-1"), Some(RTMAX - 1));
-        for bad in ["", "SIG", "0", "-1", "999", "SIGRTMIN+99", "RTMIN-1", "term"] {
+        for bad in [
+            "",
+            "SIG",
+            "0",
+            "-1",
+            "999",
+            "SIGRTMIN+99",
+            "RTMIN-1",
+            "term",
+        ] {
             assert_eq!(parse_signal(bad), None, "{bad}");
         }
         assert_eq!(signal_name(15), "TERM");
@@ -534,7 +550,10 @@ mod tests {
             signal: 9,
             core: false,
         };
-        assert_eq!((killed.kind(), killed.describe().as_str()), ("killed", "9/KILL"));
+        assert_eq!(
+            (killed.kind(), killed.describe().as_str()),
+            ("killed", "9/KILL")
+        );
         assert_eq!(parse_exit_status("TEMPFAIL"), Some(75));
         assert_eq!(parse_exit_status("256"), None);
     }

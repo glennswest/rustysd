@@ -65,7 +65,11 @@ pub fn parse(text: &str) -> Option<Span> {
         if whole.is_empty() && fraction.is_empty() || fraction.contains('.') {
             return None;
         }
-        let whole = if whole.is_empty() { 0 } else { whole.parse::<u64>().ok()? };
+        let whole = if whole.is_empty() {
+            0
+        } else {
+            whole.parse::<u64>().ok()?
+        };
         total = total.checked_add(whole.checked_mul(scale)?)?;
         let mut place = scale;
         for digit in fraction.bytes() {
@@ -177,7 +181,16 @@ mod tests {
         assert_eq!(parse("55s500ms"), Some(Span::Finite(55_500_000)));
         assert_eq!(parse("0"), seconds(0));
         assert_eq!(parse("infinity"), Some(Span::Infinity));
-        for bad in ["", "x", "5 parsecs", "-1", "1..2s", ".", "99999999999999999999", "s"] {
+        for bad in [
+            "",
+            "x",
+            "5 parsecs",
+            "-1",
+            "1..2s",
+            ".",
+            "99999999999999999999",
+            "s",
+        ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
     }

@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 /// Where rustysd is, unless `RUSTYSD_RUNTIME_DIR` says otherwise.
 pub fn runtime_directory() -> PathBuf {
-    std::env::var_os("RUSTYSD_RUNTIME_DIR").map_or_else(|| PathBuf::from("/run/rustysd"), PathBuf::from)
+    std::env::var_os("RUSTYSD_RUNTIME_DIR")
+        .map_or_else(|| PathBuf::from("/run/rustysd"), PathBuf::from)
 }
 
 pub fn ask(runtime: &Path, request: &Request) -> io::Result<Reply> {

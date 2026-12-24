@@ -57,9 +57,8 @@ impl Tree {
         };
         // A group with processes of its own cannot give controllers to those in it.
         let scope = root.join("init.scope");
-        let moved = fs::create_dir_all(&scope).and_then(|()| {
-            fs::write(scope.join("cgroup.procs"), std::process::id().to_string())
-        });
+        let moved = fs::create_dir_all(&scope)
+            .and_then(|()| fs::write(scope.join("cgroup.procs"), std::process::id().to_string()));
         if moved.is_err() {
             return Tree::none();
         }
@@ -86,7 +85,11 @@ impl Tree {
         let mut above: Vec<&Path> = directory
             .ancestors()
             .skip(1)
-            .take_while(|path| self.root.as_ref().is_some_and(|root| path.starts_with(root)))
+            .take_while(|path| {
+                self.root
+                    .as_ref()
+                    .is_some_and(|root| path.starts_with(root))
+            })
             .collect();
         above.reverse();
         for parent in above {

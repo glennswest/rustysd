@@ -69,7 +69,11 @@ fn value(letter: char, names: &Names) -> Option<String> {
         'j' => last.to_string(),
         'J' => names::unescape(last),
         'f' => {
-            let name = if instance.is_empty() { prefix } else { instance };
+            let name = if instance.is_empty() {
+                prefix
+            } else {
+                instance
+            };
             format!("/{}", names::unescape(name))
         }
         'y' => names.path.to_string(),
@@ -159,7 +163,10 @@ mod tests {
     #[test]
     fn every_specifier_has_a_value_and_no_other_is_accepted() {
         for letter in "nNpPiIjJfyYugUGhstSCLETVHlmbvaowBWMA%".chars() {
-            assert!(at(&format!("%{letter}"), "a.service").is_some(), "%{letter}");
+            assert!(
+                at(&format!("%{letter}"), "a.service").is_some(),
+                "%{letter}"
+            );
         }
         assert_eq!(at("%Z", "a.service"), None);
         assert_eq!(at("%é", "a.service"), None);

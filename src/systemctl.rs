@@ -177,7 +177,10 @@ fn parse(args: &[String]) -> Result<Options, String> {
         for (name, mut value) in found {
             if value.is_none() && TAKES_VALUE.contains(&name.as_str()) {
                 let next = args.next();
-                value = Some(next.ok_or(format!("Option '{name}' needs a value."))?.clone());
+                value = Some(
+                    next.ok_or(format!("Option '{name}' needs a value."))?
+                        .clone(),
+                );
             }
             options.set(&name, value.as_deref())?;
         }
@@ -227,10 +230,7 @@ impl Options {
                 let text = format!("systemctl (rustysd {})\n", env!("CARGO_PKG_VERSION"));
                 self.print = Some(text);
             }
-            (
-                "--no-pager" | "--full" | "--system" | "--no-ask-password" | "--no-wall",
-                None,
-            ) => {}
+            ("--no-pager" | "--full" | "--system" | "--no-ask-password" | "--no-wall", None) => {}
             _ => return Err(format!("Unknown option '{name}'; see systemctl --help.")),
         }
         Ok(())
@@ -313,7 +313,9 @@ pub fn main(args: &[String]) -> u8 {
     let result = run(&options, &mut out);
     let mut stdout = io::stdout().lock();
     // `systemctl | head` closes the pipe before the end.
-    let _ = stdout.write_all(out.as_bytes()).and_then(|()| stdout.flush());
+    let _ = stdout
+        .write_all(out.as_bytes())
+        .and_then(|()| stdout.flush());
     match result {
         Ok(status) => status,
         Err((status, text)) => {
@@ -366,8 +368,15 @@ fn run(options: &Options, out: &mut String) -> Outcome {
             }
             Ok(u8::from(state != "running"))
         }
-        "start" | "stop" | "restart" | "try-restart" | "condrestart" | "reload"
-        | "reload-or-restart" | "try-reload-or-restart" | "isolate" => {
+        "start"
+        | "stop"
+        | "restart"
+        | "try-restart"
+        | "condrestart"
+        | "reload"
+        | "reload-or-restart"
+        | "try-reload-or-restart"
+        | "isolate" => {
             need_units(options)?;
             let verb = match options.verb.as_str() {
                 "condrestart" => "try-restart",
@@ -561,7 +570,10 @@ fn is_enabled(options: &Options, out: &mut String) -> Outcome {
     let mut status = 1;
     for unit in &options.units {
         let state = paths.state(&names::complete(unit));
-        if matches!(state, "enabled" | "enabled-runtime" | "static" | "alias" | "indirect") {
+        if matches!(
+            state,
+            "enabled" | "enabled-runtime" | "static" | "alias" | "indirect"
+        ) {
             status = 0;
         }
         if !options.quiet {
@@ -751,7 +763,14 @@ fn list_timers(options: &Options, out: &mut String) -> Outcome {
         .into_iter()
         .map(|unit| {
             let ((next, left), (last, passed)) = (time(unit.next), time(unit.last));
-            vec![next, left, last, passed, unit.name.clone(), unit.triggers.join(", ")]
+            vec![
+                next,
+                left,
+                last,
+                passed,
+                unit.name.clone(),
+                unit.triggers.join(", "),
+            ]
         })
         .collect();
     let legend = !options.no_legend;
@@ -854,7 +873,12 @@ fn status(options: &Options, out: &mut String) -> Outcome {
         }
         first = false;
         let mark = Options::mark(unit, colors);
-        out.push_str(&status_of_unit(unit, &mark, paths.state(&unit.name), clock::realtime()));
+        out.push_str(&status_of_unit(
+            unit,
+            &mark,
+            paths.state(&unit.name),
+            clock::realtime(),
+        ));
         if options.lines > 0 {
             let lines = journal::tail(&journalctl::directories(), &boot, &unit.name, options.lines);
             let style = Format {
@@ -910,7 +934,11 @@ fn since(text: &str, time: u64, now: u64) -> String {
     if time == 0 {
         text.to_string()
     } else {
-        format!("{text} since {}; {}", clock::full(time), timespan::relative(time, now))
+        format!(
+            "{text} since {}; {}",
+            clock::full(time),
+            timespan::relative(time, now)
+        )
     }
 }
 
@@ -943,8 +971,13 @@ fn status_of_unit(unit: &Unit, mark: &str, file_state: &str, now: u64) -> String
             directory = parent;
         }
         let next = unit.drop_ins.get(index + 1);
-        let more = next.and_then(|next| next.rsplit_once('/')).is_some_and(|(p, _)| p == parent);
-        continued(&mut out, &format!("{}{name}", if more { "├─" } else { "└─" }));
+        let more = next
+            .and_then(|next| next.rsplit_once('/'))
+            .is_some_and(|(p, _)| p == parent);
+        continued(
+            &mut out,
+            &format!("{}{name}", if more { "├─" } else { "└─" }),
+        );
     }
     let mut state = unit.active.clone();
     if unit.active == "failed" {
@@ -974,11 +1007,18 @@ fn status_of_unit(unit: &Unit, mark: &str, file_state: &str, now: u64) -> String
         let next = if unit.next == 0 {
             "n/a".to_string()
         } else {
-            format!("{}; {}", clock::full(unit.next), timespan::relative(unit.next, now))
+            format!(
+                "{}; {}",
+                clock::full(unit.next),
+                timespan::relative(unit.next, now)
+            )
         };
         field(&mut out, "Trigger", &next);
     }
-    for (name, list) in [("Triggers", &unit.triggers), ("TriggeredBy", &unit.triggered_by)] {
+    for (name, list) in [
+        ("Triggers", &unit.triggers),
+        ("TriggeredBy", &unit.triggered_by),
+    ] {
         for (index, other) in list.iter().enumerate() {
             let text = format!("● {other}");
             if index == 0 {
@@ -1013,7 +1053,11 @@ fn status_of_unit(unit: &Unit, mark: &str, file_state: &str, now: u64) -> String
         field(&mut out, "Accepted", &text);
     }
     if unit.main_pid != 0 {
-        field(&mut out, "Main PID", &format!("{} ({})", unit.main_pid, unit.main_name));
+        field(
+            &mut out,
+            "Main PID",
+            &format!("{} ({})", unit.main_pid, unit.main_name),
+        );
     } else if unit.main_exit_pid != 0 {
         let end = if unit.main_exit_kind == "exited" {
             format!("status={}", unit.main_exit_text)
@@ -1021,7 +1065,10 @@ fn status_of_unit(unit: &Unit, mark: &str, file_state: &str, now: u64) -> String
             let (_, name) = unit.main_exit_text.split_once('/').unwrap_or(("", ""));
             format!("signal={name}")
         };
-        let text = format!("{} (code={}, {end})", unit.main_exit_pid, unit.main_exit_kind);
+        let text = format!(
+            "{} (code={}, {end})",
+            unit.main_exit_pid, unit.main_exit_kind
+        );
         field(&mut out, "Main PID", &text);
     }
     if unit.control_pid != 0 {
@@ -1032,7 +1079,11 @@ fn status_of_unit(unit: &Unit, mark: &str, file_state: &str, now: u64) -> String
     }
     if let Some(tasks) = unit.tasks {
         let limit = unit.tasks_max.map(|max| format!(" (limit: {max})"));
-        field(&mut out, "Tasks", &format!("{tasks}{}", limit.unwrap_or_default()));
+        field(
+            &mut out,
+            "Tasks",
+            &format!("{tasks}{}", limit.unwrap_or_default()),
+        );
     }
     if let Some(memory) = unit.memory {
         field(&mut out, "Memory", &size(memory));
@@ -1130,7 +1181,10 @@ fn properties(unit: &Unit, file_state: &str) -> Vec<(&'static str, String)> {
             ("Type", unit.service_type.clone()),
             ("MainPID", unit.main_pid.to_string()),
             ("ControlPID", unit.control_pid.to_string()),
-            ("ExecMainPID", unit.main_pid.max(unit.main_exit_pid).to_string()),
+            (
+                "ExecMainPID",
+                unit.main_pid.max(unit.main_exit_pid).to_string(),
+            ),
             ("ExecMainStartTimestamp", time(unit.main_start)),
             ("ExecMainExitTimestamp", time(unit.main_exit)),
             ("ExecMainStatus", unit.main_exit_number.to_string()),
@@ -1256,7 +1310,10 @@ fn power(options: &Options) -> Outcome {
             libc::sync();
             libc::reboot(command);
         }
-        return Err((1, format!("Failed to {verb}: {}", io::Error::last_os_error())));
+        return Err((
+            1,
+            format!("Failed to {verb}: {}", io::Error::last_os_error()),
+        ));
     }
     let signal = sys::RTMIN
         + match verb {
@@ -1299,7 +1356,15 @@ mod tests {
         assert_eq!(options.properties, ["MainPID"]);
         assert_eq!(parse(&args("kill -s KILL a")).unwrap().signal, 9);
         assert_eq!(parse(&args("start -- -a")).unwrap().units, ["-a"]);
-        for bad in ["-Z", "--nope", "-n x", "--signal=NOPE", "-t", "--kill-whom=me", "--now=1"] {
+        for bad in [
+            "-Z",
+            "--nope",
+            "-n x",
+            "--signal=NOPE",
+            "-t",
+            "--kill-whom=me",
+            "--now=1",
+        ] {
             assert!(parse(&args(bad)).is_err(), "{bad}");
         }
     }
@@ -1320,7 +1385,10 @@ mod tests {
                 }
             }
         }
-        assert!(run_text(&["frob"]).unwrap_err().1.contains("Unknown command verb 'frob'"));
+        assert!(run_text(&["frob"])
+            .unwrap_err()
+            .1
+            .contains("Unknown command verb 'frob'"));
     }
 
     fn run_text(list: &[&str]) -> Result<(u8, String), (u8, String)> {
@@ -1396,9 +1464,18 @@ mod tests {
         };
         let text = status_of_unit(&unit, "×", "static", 0);
         assert!(text.starts_with("× a.service\n"), "{text}");
-        assert!(text.contains("     Active: failed (Result: exit-code)\n"), "{text}");
-        assert!(text.contains("   Main PID: 7 (code=exited, status=1/FAILURE)\n"), "{text}");
-        assert!(text.contains("└─ ConditionPathExists=/x was not met\n"), "{text}");
+        assert!(
+            text.contains("     Active: failed (Result: exit-code)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("   Main PID: 7 (code=exited, status=1/FAILURE)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("└─ ConditionPathExists=/x was not met\n"),
+            "{text}"
+        );
         let target = Unit {
             name: "a.target".into(),
             active: "active".into(),
@@ -1434,7 +1511,10 @@ mod tests {
                 ..Unit::default()
             };
             let list = properties(&unit, "static");
-            assert!(list.iter().any(|(known, _)| *known == property), "{property}");
+            assert!(
+                list.iter().any(|(known, _)| *known == property),
+                "{property}"
+            );
         }
     }
 

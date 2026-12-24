@@ -1,8 +1,17 @@
 //! Names of units: `prefix@instance.type`.
 
 pub const TYPES: [&str; 11] = [
-    "service", "socket", "timer", "target", "device", "mount", "automount", "swap", "path",
-    "slice", "scope",
+    "service",
+    "socket",
+    "timer",
+    "target",
+    "device",
+    "mount",
+    "automount",
+    "swap",
+    "path",
+    "slice",
+    "scope",
 ];
 
 pub fn kind(name: &str) -> &str {
@@ -41,7 +50,11 @@ pub fn with_instance(name: &str, instance: &str) -> String {
 /// The name with its type: `sshd` is `sshd.service`, and `/dev/sda` a device.
 pub fn complete(text: &str) -> String {
     if let Some(path) = text.strip_prefix('/') {
-        let kind = if path.starts_with("dev/") { "device" } else { "mount" };
+        let kind = if path.starts_with("dev/") {
+            "device"
+        } else {
+            "mount"
+        };
         return format!("{}.{kind}", escape_path(text));
     }
     if TYPES.contains(&kind(text)) {
@@ -190,8 +203,14 @@ mod tests {
         assert_eq!(instance("serial-getty@ttyS0.service"), Some("ttyS0"));
         assert_eq!(instance("sshd.service"), None);
         assert!(is_template("getty@.service"));
-        assert_eq!(template("getty@tty1.service").as_deref(), Some("getty@.service"));
-        assert_eq!(with_instance("getty@.service", "tty2"), "getty@tty2.service");
+        assert_eq!(
+            template("getty@tty1.service").as_deref(),
+            Some("getty@.service")
+        );
+        assert_eq!(
+            with_instance("getty@.service", "tty2"),
+            "getty@tty2.service"
+        );
         assert_eq!(
             instance("sshd@0-10.0.2.15:22-10.0.2.2:5.service"),
             Some("0-10.0.2.15:22-10.0.2.2:5")
@@ -210,10 +229,24 @@ mod tests {
 
     #[test]
     fn valid_names() {
-        for good in ["a.service", "a@.service", "a@b:c.service", "-.mount", "a\\x2db.slice"] {
+        for good in [
+            "a.service",
+            "a@.service",
+            "a@b:c.service",
+            "-.mount",
+            "a\\x2db.slice",
+        ] {
             assert!(is_valid(good), "{good}");
         }
-        for bad in ["", "a", ".service", "@a.service", "a/b.service", "a b.service", "a.exe"] {
+        for bad in [
+            "",
+            "a",
+            ".service",
+            "@a.service",
+            "a/b.service",
+            "a b.service",
+            "a.exe",
+        ] {
             assert!(!is_valid(bad), "{bad}");
         }
         assert!(!is_valid(&format!("{}.service", "a".repeat(300))));

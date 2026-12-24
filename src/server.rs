@@ -253,16 +253,13 @@ impl Server {
         }
         // A leftover of one that did not end by itself, or nothing.
         let _ = fs::remove_file(&path);
-        let control = UnixListener::bind(&path).map_err(|e| failed("cannot listen at", &path, &e))?;
+        let control =
+            UnixListener::bind(&path).map_err(|e| failed("cannot listen at", &path, &e))?;
         control.set_nonblocking(true)?;
         let mode = std::os::unix::fs::PermissionsExt::from_mode(0o666);
         fs::set_permissions(&path, mode)?;
-        let signals = sys::catch_signals(&[
-            libc::SIGCHLD,
-            libc::SIGTERM,
-            libc::SIGINT,
-            libc::SIGHUP,
-        ])?;
+        let signals =
+            sys::catch_signals(&[libc::SIGCHLD, libc::SIGTERM, libc::SIGINT, libc::SIGHUP])?;
         let kernel_log = options.kernel_log;
         let syslog_path = options.syslog_socket.clone();
         let status = options.status_socket.clone();
@@ -413,11 +410,17 @@ impl Server {
             self.manager.work_on_time();
             self.manager.settle();
         }
-        let pipes: Vec<RawFd> = self.manager.pipes.iter().map(|p| p.fd.as_raw_fd()).collect();
+        let pipes: Vec<RawFd> = self
+            .manager
+            .pipes
+            .iter()
+            .map(|p| p.fd.as_raw_fd())
+            .collect();
         for fd in pipes {
             self.read_pipe(fd);
         }
-        self.manager.log("", syslog::INFO, "All units are stopped. Ending.");
+        self.manager
+            .log("", syslog::INFO, "All units are stopped. Ending.");
         self.answer_finished();
         for client in &mut self.clients {
             // Whoever waits for the end sees the connection close.
@@ -447,9 +450,10 @@ impl Server {
                 Token::Client(fd) => self.serve(*fd),
                 Token::Socket(name, index) => {
                     // The work before may have changed what the socket does.
-                    let listens = self.manager.units.get(name).is_some_and(|unit| {
-                        unit.active == Active::Active && !unit.socket.running
-                    });
+                    let listens =
+                        self.manager.units.get(name).is_some_and(|unit| {
+                            unit.active == Active::Active && !unit.socket.running
+                        });
                     if listens {
                         self.manager.socket_ready(name, *index);
                         // The state of one connection is settled before the next.
@@ -457,7 +461,8 @@ impl Server {
                     }
                 }
                 Token::Status => {
-                    let mut status = std::mem::replace(&mut self.manager.status, BootStatus::none());
+                    let mut status =
+                        std::mem::replace(&mut self.manager.status, BootStatus::none());
                     status.work(|| self.manager.unit_states());
                     self.manager.status = status;
                 }
@@ -983,7 +988,10 @@ fn open_syslog(path: &Path) -> io::Result<UnixDatagram> {
 }
 
 fn cut(text: &str) -> &str {
-    match text.char_indices().find(|(index, _)| *index >= journal::LONGEST) {
+    match text
+        .char_indices()
+        .find(|(index, _)| *index >= journal::LONGEST)
+    {
         Some((index, _)) => text.get(..index).unwrap_or(text),
         None => text,
     }

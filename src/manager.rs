@@ -594,12 +594,18 @@ impl Manager {
             for other in self.conflicts(&name) {
                 if chosen.contains(&other) && chosen.contains(&name) {
                     // Of two that cannot be together, the one that was asked for stays.
-                    let loser = if anchors.contains(&other) { &name } else { &other };
+                    let loser = if anchors.contains(&other) {
+                        &name
+                    } else {
+                        &other
+                    };
                     chosen.remove(loser);
                     self.log(
                         loser,
                         syslog::WARNING,
-                        &format!("{loser}: Conflicts with another unit of this start, leaving it out."),
+                        &format!(
+                            "{loser}: Conflicts with another unit of this start, leaving it out."
+                        ),
                     );
                 } else {
                     stops.insert(other);
@@ -919,9 +925,7 @@ impl Manager {
             (JobKind::Start, JobResult::Done) if unit.config.kind == Kind::Socket => {
                 Some((syslog::INFO, format!("Listening on {shown}.")))
             }
-            (JobKind::Start, JobResult::Done) => {
-                Some((syslog::INFO, format!("Started {shown}.")))
-            }
+            (JobKind::Start, JobResult::Done) => Some((syslog::INFO, format!("Started {shown}."))),
             (JobKind::Start, JobResult::Dependency) => {
                 Some((syslog::WARNING, format!("Dependency failed for {shown}.")))
             }
@@ -1056,7 +1060,11 @@ impl Manager {
             });
             let list = list.unwrap_or_default();
             if !list.is_empty() {
-                self.log(name, syslog::INFO, &format!("{name}: Triggering {}.", list.join(" ")));
+                self.log(
+                    name,
+                    syslog::INFO,
+                    &format!("{name}: Triggering {}.", list.join(" ")),
+                );
                 if let Err(Refusal(_, text)) = self.start(&list) {
                     self.log(name, syslog::ERROR, &text);
                 }
@@ -1132,7 +1140,11 @@ impl Manager {
             .find(|other| !is_up(other))
             .cloned();
         if let Some(other) = lacks {
-            self.log(name, syslog::WARNING, &format!("{name}: {other} is not active."));
+            self.log(
+                name,
+                syslog::WARNING,
+                &format!("{name}: {other} is not active."),
+            );
             self.finish_job(name, JobResult::Dependency);
             return;
         }
@@ -1156,7 +1168,11 @@ impl Manager {
             let shown = self.shown(name);
             let text = format!("{shown} was skipped because of an unmet condition check ({text}).");
             self.log(name, syslog::INFO, &text);
-            if self.units.get(name).is_some_and(|unit| unit.sub == "auto-restart") {
+            if self
+                .units
+                .get(name)
+                .is_some_and(|unit| unit.sub == "auto-restart")
+            {
                 self.set_state(name, Active::Inactive, "dead");
             }
             self.finish_job(name, JobResult::Skipped);
@@ -1416,9 +1432,16 @@ impl Manager {
         let address = connection.remote.map(|remote| remote.ip());
         let open = &unit.socket.connections;
         let limit = options.max_connections.unwrap_or(64) as usize;
-        let same = open.values().filter(|a| a.is_some() && **a == address).count();
+        let same = open
+            .values()
+            .filter(|a| a.is_some() && **a == address)
+            .count();
         let full = open.len() >= limit;
-        if full || options.max_per_source.is_some_and(|m| m > 0 && same >= m as usize) {
+        if full
+            || options
+                .max_per_source
+                .is_some_and(|m| m > 0 && same >= m as usize)
+        {
             let text = format!("{name}: Too many incoming connections, dropping connection.");
             self.log(name, syslog::WARNING, &text);
             return;
@@ -1427,9 +1450,7 @@ impl Manager {
         let number = unit.socket.accepted;
         unit.socket.accepted += 1;
         let service = names::with_instance(&template, &connection.instance(number));
-        unit.socket
-            .connections
-            .insert(service.clone(), address);
+        unit.socket.connections.insert(service.clone(), address);
         let real = self.load(&service);
         if let Some(unit) = self.units.get_mut(&real) {
             unit.service.connection = Some(connection);
@@ -1690,7 +1711,11 @@ impl Manager {
             .unit
             .clone()
             .unwrap_or_else(|| "default.target".to_string());
-        for wanted in [name.as_str(), crate::builtin::DEFAULT_TARGET, "rescue.target"] {
+        for wanted in [
+            name.as_str(),
+            crate::builtin::DEFAULT_TARGET,
+            "rescue.target",
+        ] {
             let real = self.load(wanted);
             match self.start(std::slice::from_ref(&real)) {
                 Ok(_) => {
@@ -1751,7 +1776,10 @@ impl Manager {
         let all: Vec<String> = if names.is_empty() {
             self.units.keys().cloned().collect()
         } else {
-            names.iter().map(|name| self.canonical(name).to_string()).collect()
+            names
+                .iter()
+                .map(|name| self.canonical(name).to_string())
+                .collect()
         };
         for name in all {
             let Some(unit) = self.units.get_mut(&name) else {
@@ -1781,19 +1809,22 @@ impl Manager {
         let belongs = |target: &str| {
             name == target
                 || self.has(&unit.config.before, target)
-                || self
-                    .units
-                    .get(target)
-                    .is_some_and(|t| self.has(&t.config.wants, name) || self.has(&t.config.requires, name))
+                || self.units.get(target).is_some_and(|t| {
+                    self.has(&t.config.wants, name) || self.has(&t.config.requires, name)
+                })
         };
         if ["local-fs-pre.target", "local-fs.target", "swap.target"]
             .into_iter()
             .any(belongs)
         {
             "Storage"
-        } else if ["network-pre.target", "network.target", "network-online.target"]
-            .into_iter()
-            .any(belongs)
+        } else if [
+            "network-pre.target",
+            "network.target",
+            "network-online.target",
+        ]
+        .into_iter()
+        .any(belongs)
         {
             "Network"
         } else if name == "graphical.target"
@@ -1897,7 +1928,12 @@ impl Manager {
                 exec::console(&line);
             }
         }
-        if !self.boot_done && !self.boot_units.iter().any(|name| self.jobs.contains_key(name)) {
+        if !self.boot_done
+            && !self
+                .boot_units
+                .iter()
+                .any(|name| self.jobs.contains_key(name))
+        {
             self.boot_done = true;
             let time = clock::monotonic() - self.started.monotonic;
             let text = format!(

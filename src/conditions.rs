@@ -234,7 +234,11 @@ fn holds(what: &str, argument: &str) -> bool {
 fn text(condition: &Condition) -> String {
     format!(
         "{}{}={}{}{}",
-        if condition.assert { "Assert" } else { "Condition" },
+        if condition.assert {
+            "Assert"
+        } else {
+            "Condition"
+        },
         condition.what,
         if condition.triggering { "|" } else { "" },
         if condition.negated { "!" } else { "" },
@@ -331,7 +335,10 @@ mod tests {
         assert!(!holds("Environment", "PATH=x"));
         assert!(!holds("NeedsUpdate", "/etc"));
         assert!(!holds("Security", "nothing"));
-        assert_ne!(holds("Virtualization", "yes"), holds("Virtualization", "no"));
+        assert_ne!(
+            holds("Virtualization", "yes"),
+            holds("Virtualization", "no")
+        );
         assert_ne!(holds("FirstBoot", "yes"), holds("FirstBoot", "no"));
         assert!(version_matches(">=7.4 <8", "7.4.0-stormcos"));
         assert!(!version_matches("!=7.4", "7.4"));

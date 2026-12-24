@@ -26,10 +26,20 @@ const SYSTEM: [&str; 5] = [
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     /// The name after links are followed, and the file.
-    File { name: String, path: PathBuf },
-    BuiltIn { name: String },
-    Masked { name: String, path: PathBuf },
-    Missing { name: String },
+    File {
+        name: String,
+        path: PathBuf,
+    },
+    BuiltIn {
+        name: String,
+    },
+    Masked {
+        name: String,
+        path: PathBuf,
+    },
+    Missing {
+        name: String,
+    },
 }
 
 /// A file is no larger than this.
@@ -39,7 +49,10 @@ const LARGEST: u64 = 1024 * 1024;
 pub fn read(path: &Path) -> io::Result<String> {
     let meta = fs::metadata(path)?;
     if !meta.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Not a regular file",
+        ));
     }
     if meta.len() > LARGEST {
         return Err(io::Error::from_raw_os_error(libc::EFBIG));
@@ -274,7 +287,11 @@ impl Paths {
             Found::BuiltIn { .. } => return "static",
             Found::File { name: real, .. } if real != name => {
                 // The link is what enabled it.
-                return if builtin::alias(name).is_some() { "static" } else { "alias" };
+                return if builtin::alias(name).is_some() {
+                    "static"
+                } else {
+                    "alias"
+                };
             }
             Found::File { path, .. } => path,
         };
@@ -379,7 +396,10 @@ mod tests {
             path: tree.0.join(path),
         };
         assert_eq!(paths.find("a.service"), file("a.service", "etc/a.service"));
-        assert_eq!(paths.find("alias.service"), file("a.service", "etc/a.service"));
+        assert_eq!(
+            paths.find("alias.service"),
+            file("a.service", "etc/a.service")
+        );
         assert!(matches!(paths.find("masked.service"), Found::Masked { .. }));
         assert!(matches!(paths.find("empty.service"), Found::Masked { .. }));
         assert_eq!(
@@ -433,8 +453,14 @@ mod tests {
         tree.file("lib/c.service", "[Service]\n");
         tree.file("lib/d.service", "[Install]\nAlso=a.service\n");
         tree.file("lib/t@.service", "[Install]\nWantedBy=multi-user.target\n");
-        tree.link("etc/multi-user.target.wants/a.service", "../../lib/a.service");
-        tree.link("etc/multi-user.target.wants/t@x.service", "../../lib/t@.service");
+        tree.link(
+            "etc/multi-user.target.wants/a.service",
+            "../../lib/a.service",
+        );
+        tree.link(
+            "etc/multi-user.target.wants/t@x.service",
+            "../../lib/t@.service",
+        );
         let paths = tree.paths();
         assert_eq!(
             paths.linked("multi-user.target", "wants"),
