@@ -1,0 +1,53 @@
+# rustysd
+
+A service manager that reads systemd's unit files unchanged. One static program, with
+`systemctl` and `journalctl` in it, for x86-64 and aarch64.
+
+It is the service manager of StormCOS Lite. PID 1 is another, smaller program that
+starts it ([docs/pid1.md](docs/pid1.md)).
+
+```console
+# systemctl enable --now sshd.socket
+# systemctl status sshd.socket
+# journalctl -u 'sshd@*' -f
+```
+
+## What it does
+
+- **Services** of the types `simple`, `exec`, `forking`, `oneshot`, `notify`,
+  `notify-reload` and `idle`, with dependencies, order, restarts, limits, conditions, users,
+  capabilities, environment, watchdog and control groups.
+- **Socket activation**, with `Accept=yes` too: Fedora's own `sshd.socket` works as it is.
+- **Timers**: `OnCalendar`, `OnBootSec`, `OnUnitActiveSec` and the others, `Persistent`.
+- **A log** of services, syslog and the kernel, and `journalctl` with `-u`, `-b`, `-f`,
+  `-p` and more.
+- **`systemctl`** for what people type, with systemd's output and exit statuses.
+- **The progress of the boot** for a boot screen ([docs/protocols.md](docs/protocols.md)).
+
+[docs/options.md](docs/options.md) has every setting that is applied, and every one that
+is not. The second list matters: **sandboxing (`ProtectSystem`, `PrivateTmp`,
+`SystemCallFilter` and so on) is not applied**, and the log names each unit that asks for it.
+
+There is no D-Bus interface, and rustysd does not mount file systems.
+
+## Install
+
+Unpack an archive of a release into `/usr/bin`: `rustysd` and the links `systemctl` and
+`journalctl`. Not on a system that runs systemd: the names are the same.
+
+To look at a unit file without starting anything: `rustysd --check=NAME.service`.
+
+## Build
+
+```console
+$ deploy/check.sh          # tests, static binaries, boot in QEMU
+$ deploy/build.sh          # only the binaries, in tmp/out
+```
+
+## More
+
+[Design](docs/design.md) · [audit of the code we forked](docs/audit.md) ·
+[changes](CHANGELOG.md)
+
+A fork of [KillingSpark/rustysd](https://github.com/KillingSpark/rustysd) by Moritz
+Borcherding. The engine was rewritten in 0.2.0. MIT, see [LICENSE](LICENSE).

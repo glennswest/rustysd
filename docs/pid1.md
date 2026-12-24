@@ -1,0 +1,61 @@
+# What PID 1 does for rustysd
+
+rustysd is not PID 1. A small init is, and this is all that the two ask of each other.
+`test/boot/init.rs` is such an init in 200 lines.
+
+## Before it starts rustysd
+
+- Mount `/proc`, `/sys`, `/dev` (devtmpfs), `/dev/pts`, `/run` (tmpfs), the root and what
+  else is in the image. rustysd mounts nothing.
+- Mount cgroup2 at `/sys/fs/cgroup`. Without it units have no limits, and their processes
+  are found in another way ([design.md](design.md)).
+- Load the drivers.
+- Write its stages of the boot to `/run/boot-status` ([protocols.md](protocols.md)).
+  rustysd reads them and goes on from there.
+
+## Start it, and start it again
+
+Run `/usr/bin/rustysd` with no argument. It starts `default.target`, or the unit that
+`systemd.unit=` on the kernel's command line names; `single` and `emergency` work too.
+
+If it ends and PID 1 did not ask for that, start it again. The new one ends what the old
+one left and starts the units again. Only one can run: a second one ends with status 1.
+
+rustysd is the reaper of its services' orphans. PID 1 reaps the others, which are there
+only after a crash.
+
+## Signals to rustysd
+
+| Signal | What happens |
+|---|---|
+| `SIGTERM`, `SIGINT` | stops all units in order, and ends with status 0. A unit has 90 s, or its `TimeoutStopSec` |
+| `SIGHUP` | reads the unit files again, as `systemctl daemon-reload` |
+
+## Signals to PID 1
+
+`systemctl` sends what it would send to systemd. The numbers are those of glibc, where
+`SIGRTMIN` is 34. **musl's `SIGRTMIN` is 35**, so a static init must use the numbers.
+
+| Command | Signal | Number |
+|---|---|---|
+| `systemctl halt` | `SIGRTMIN+3` | 37 |
+| `systemctl poweroff` | `SIGRTMIN+4` | 38 |
+| `systemctl reboot` | `SIGRTMIN+5` | 39 |
+
+PID 1 then sends `SIGTERM` to rustysd, waits for its end, unmounts, and calls `reboot(2)`.
+If PID 1 neither handles nor blocks the signal, `systemctl` says so and does nothing;
+`--force` calls `reboot(2)` itself, and nothing is stopped first.
+
+## Files
+
+| Path | |
+|---|---|
+| `/usr/bin/rustysd` | the program; `systemctl` and `journalctl` are links to it |
+| `/etc/systemd/system`, `/run/systemd/system`, `/usr/local/lib/systemd/system`, `/usr/lib/systemd/system` | unit files, the first wins |
+| `/run/rustysd` | its sockets |
+| `/run/boot-status`, `/run/boot-status.sock` | the progress of the boot |
+| `/var/log/rustysd` | the log |
+| `/var/lib/systemd/timers` | the last runs of `Persistent` timers |
+
+`/run/systemd/system` is read if it is there, and rustysd does not make it
+(`systemctl enable --runtime` does): packages test it to see whether systemd runs.
