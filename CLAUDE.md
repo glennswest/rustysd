@@ -1,0 +1,57 @@
+# rustysd: project context
+
+The service manager of StormCOS Lite: it reads systemd unit files unchanged and
+comes with `systemctl` and `journalctl`. PID 1 is another program
+(stormcos-lite#44); it starts rustysd and starts it again if it ends.
+
+Our fork of KillingSpark/rustysd (MIT). The owner controls merges from upstream.
+
+## Version
+
+- Current: **0.2.0**, not released.
+- Version locations: `Cargo.toml` and the `rustysd` entry in `Cargo.lock`.
+
+## Build and test
+
+`sc-build` on a fresh build VM, after `git push`. A plain `sc-build` runs
+`deploy/check.sh`: stub sweep, fmt, tests, clippy, the static binaries for x86_64
+and aarch64 (`deploy/build.sh`), and the boot test (`test/boot/run.sh`).
+This machine has no cargo.
+
+## Architecture
+
+One static program with three names: `rustysd`, `systemctl`, `journalctl`.
+
+- The manager is **one thread** around `poll(2)`. No locks, so no deadlocks, and
+  it is safe to run code between `fork` and `exec`. Never start a thread in it.
+- **No panics:** clippy refuses `unwrap`, `expect`, indexing and string slices
+  outside tests. A bad unit is a unit that is not loaded, never the end of a boot.
+- Nothing blocks: every wait is a state with a deadline in the loop.
+
+See [docs/design.md](docs/design.md).
+
+## Work plan
+
+#1 (P1, owner 2026-12-23), all in 0.2.0:
+
+- [x] Audit of the code we forked ([docs/audit.md](docs/audit.md)). Its faults are in
+      the design, so the engine is replaced; the names, licence and history stay.
+- [x] 1. Hardening: parser, every option tested, damaged input, no panics, static musl builds.
+- [x] 2. Socket activation and `sd_notify`, proven with Fedora's own sshd units.
+- [x] 3. Timers.
+- [x] 4. Logging and `journalctl`.
+- [x] 5. `systemctl`.
+- [x] 6. Boot status on a socket and in a file (stormcos-lite#43).
+- [x] Boot test in QEMU: login, network, cloud-init, SSH by socket activation, stormdnf.
+- [ ] The boot of a real Lite image: stormcos-lite#44 adopts rustysd.
+
+## Lessons
+
+- A Rust `Command` hands on the signal mask of its parent. A PID 1 that waits for blocked
+  signals starts rustysd with `SIGCHLD` blocked; rustysd clears the mask itself.
+- musl's `SIGRTMIN` is 35, everybody else's is 34. Use `sys::RTMIN`.
+- Between `fork` and `reset_signals` a child has our handlers. Fork with `sys::fork`,
+  which blocks signals, or a stop is lost there.
+- `/proc/PID/environ` is empty for a moment in `execve` and at the end of a process.
+- The tests run as an ordinary user. What needs root is checked in `test/boot/`.
+- A build job has umask 077: scripts that make a root or an archive set their own.

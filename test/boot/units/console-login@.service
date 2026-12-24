@@ -1,0 +1,21 @@
+[Unit]
+Description=Console login on %I
+BindsTo=dev-%i.device
+After=dev-%i.device
+Before=getty.target
+IgnoreOnIsolate=yes
+
+[Service]
+# A shell of root that has the terminal, without a password, as StormCOS Lite has it.
+ExecStart=-/bin/sh -l
+WorkingDirectory=/root
+Environment=HOME=/root USER=root LOGNAME=root
+Type=idle
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=0
+SendSIGHUP=yes

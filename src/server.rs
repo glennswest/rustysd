@@ -1,0 +1,1074 @@
+//! The program `rustysd`: its options, and the loop that waits for everything.
+
+use crate::boot_status::BootStatus;
+use crate::config::{LoadState, UnitConfig};
+use crate::control::{self, Reply, Request};
+use crate::journal::{self, Record};
+use crate::manager::{Active, Manager, Options, Refusal};
+use crate::unitfile::Paths;
+use crate::{cgroup, clock, kmsg, names, sys, syslog};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+
+const HELP: &str = "\
+Usage: rustysd [OPTIONS]
+       rustysd systemctl ...
+       rustysd journalctl ...
+
+The service manager: reads systemd unit files and runs what they say.
+
+  --unit=NAME           Start this unit (default: systemd.unit= of the kernel's
+                        command line, or default.target)
+  --check=NAME          Print what is wrong with a unit, and end; may be repeated
+  --unit-path=DIR       Look for units here only; may be repeated
+  --runtime-dir=DIR     Sockets of rustysd (default: /run/rustysd)
+  --log-dir=DIR         The log (default: /var/log/rustysd)
+  --stamp-dir=DIR       Last runs of timers (default: /var/lib/systemd/timers)
+  --directory-base=DIR  StateDirectory= and the others are below it (default: /)
+  --status-socket=PATH  Progress of the boot (default: /run/boot-status.sock), or none
+  --syslog-socket=PATH  Messages of programs (default: /dev/log), or none
+  --forward=LEVEL       Copy messages this bad to the kernel's log (default: warning),
+                        or none
+  --no-kernel-log       Do not read the kernel's log
+  --no-cgroups          Do not use control groups
+  --no-console          Do not print the progress of the boot
+  --version             Print the version
+  --help                Print this text
+
+Signals: SIGTERM stops all units in order and ends rustysd; SIGHUP reads the unit
+files again.
+";
+
+fn path_or_none(value: &str) -> Option<PathBuf> {
+    (value != "none").then(|| PathBuf::from(value))
+}
+
+/// The unit that the kernel's command line asks for.
+fn unit_of_command_line(line: &str) -> Option<String> {
+    let mut found = None;
+    for word in line.split_whitespace() {
+        if let Some(name) = word.strip_prefix("systemd.unit=") {
+            found = Some(names::complete(name)).filter(|name| names::is_valid(name));
+        }
+        match word {
+            "single" | "1" | "s" | "S" | "rescue" => found = Some("rescue.target".to_string()),
+            "emergency" | "-b" => found = Some("emergency.target".to_string()),
+            _ => {}
+        }
+    }
+    found
+}
+
+enum Parsed {
+    Run(Box<Options>),
+    Check(Box<Options>, Vec<String>),
+    Print(String),
+}
+
+fn parse(args: &[String]) -> Result<Parsed, String> {
+    let runtime = PathBuf::from("/run/rustysd");
+    let mut options = Options {
+        paths: Paths::system(Path::new("/")),
+        runtime,
+        logs: PathBuf::from("/var/log/rustysd"),
+        early_logs: PathBuf::from("/run/log/rustysd"),
+        stamps: PathBuf::from("/var/lib/systemd/timers"),
+        base: PathBuf::from("/"),
+        status_socket: Some(PathBuf::from("/run/boot-status.sock")),
+        status_file: PathBuf::from("/run/boot-status"),
+        syslog_socket: Some(PathBuf::from("/dev/log")),
+        kernel_log: true,
+        control_groups: true,
+        console: true,
+        forward: Some(syslog::WARNING),
+        unit: None,
+    };
+    let mut directories = Vec::new();
+    let mut check = Vec::new();
+    for arg in args {
+        let (name, value) = match arg.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (arg.as_str(), None),
+        };
+        match (name, value) {
+            ("--help" | "-h", None) => return Ok(Parsed::Print(HELP.to_string())),
+            ("--version", None) => {
+                let version = env!("CARGO_PKG_VERSION");
+                return Ok(Parsed::Print(format!("rustysd {version}\n")));
+            }
+            ("--no-kernel-log", None) => options.kernel_log = false,
+            ("--no-cgroups", None) => options.control_groups = false,
+            ("--no-console", None) => options.console = false,
+            ("--unit", Some(value)) => options.unit = Some(names::complete(value)),
+            ("--check", Some(value)) => check.push(names::complete(value)),
+            ("--unit-path", Some(value)) => directories.push(PathBuf::from(value)),
+            ("--runtime-dir", Some(value)) => options.runtime = PathBuf::from(value),
+            ("--log-dir", Some(value)) => {
+                options.logs = PathBuf::from(value);
+                options.early_logs = options.logs.join("early");
+            }
+            ("--stamp-dir", Some(value)) => options.stamps = PathBuf::from(value),
+            ("--directory-base", Some(value)) => options.base = PathBuf::from(value),
+            ("--status-socket", Some(value)) => {
+                options.status_socket = path_or_none(value);
+                // The file has the same name without the end.
+                options.status_file = PathBuf::from(value.trim_end_matches(".sock"));
+                if !value.ends_with(".sock") {
+                    options.status_file.set_extension("state");
+                }
+            }
+            ("--syslog-socket", Some(value)) => options.syslog_socket = path_or_none(value),
+            ("--forward", Some("none")) => options.forward = None,
+            ("--forward", Some(value)) => {
+                let level = syslog::level(value).ok_or(format!("no level: {value}"))?;
+                options.forward = Some(level);
+            }
+            _ => return Err(format!("unknown option '{arg}'; see rustysd --help")),
+        }
+    }
+    if !directories.is_empty() {
+        options.paths.directories = directories;
+    }
+    let options = Box::new(options);
+    Ok(if check.is_empty() {
+        Parsed::Run(options)
+    } else {
+        Parsed::Check(options, check)
+    })
+}
+
+pub fn main(args: &[String]) -> u8 {
+    match parse(args) {
+        Err(text) => {
+            eprintln!("rustysd: {text}");
+            2
+        }
+        Ok(Parsed::Print(text)) => {
+            print!("{text}");
+            0
+        }
+        Ok(Parsed::Check(options, names)) => check(&options, &names),
+        Ok(Parsed::Run(mut options)) => {
+            if options.unit.is_none() {
+                options.unit = unit_of_command_line(&crate::conditions::command_line());
+            }
+            match Server::open(*options).and_then(|mut server| server.run()) {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("rustysd: {error}");
+                    1
+                }
+            }
+        }
+    }
+}
+
+/// Print the problems of units. The exit status is 1 if one cannot run.
+fn check(options: &Options, names: &[String]) -> u8 {
+    let mut status = 0;
+    for name in names {
+        let (config, state) = UnitConfig::load(&options.paths, name, &options.runtime);
+        for problem in &config.problems {
+            println!("{problem}");
+        }
+        match state {
+            LoadState::Loaded => {}
+            LoadState::NotFound => {
+                println!("Unit {name} not found.");
+                status = 1;
+            }
+            LoadState::Masked => println!("Unit {name} is masked."),
+            LoadState::BadSetting(why) | LoadState::Error(why) => {
+                println!("{name}: {why}");
+                status = 1;
+            }
+        }
+    }
+    status
+}
+
+/// Somebody who asks, as systemctl.
+struct Client {
+    stream: UnixStream,
+    input: Vec<u8>,
+    output: Vec<u8>,
+    /// May change something.
+    trusted: bool,
+    /// Jobs that the answer waits for.
+    jobs: BTreeSet<u64>,
+    results: Vec<control::Job>,
+    asked: bool,
+    done: bool,
+}
+
+/// What a descriptor in the loop is.
+#[derive(Clone, Debug)]
+enum Token {
+    Signals,
+    Control,
+    Client(RawFd),
+    Pipe(RawFd),
+    Report(i32),
+    Notify(String),
+    Socket(String, usize),
+    Kernel,
+    Syslog,
+    Status,
+}
+
+struct Server {
+    manager: Manager,
+    signals: OwnedFd,
+    control: UnixListener,
+    clients: Vec<Client>,
+    kernel: Option<kmsg::Reader>,
+    /// The last record of the kernel that is in the log.
+    sequence: Option<u64>,
+    syslog: Option<UnixDatagram>,
+}
+
+/// A service that prints more than this in the interval is cut off.
+const RATE_BURST: u32 = 10_000;
+const RATE_INTERVAL: u64 = 30 * clock::SECOND;
+
+fn failed(what: &str, path: &Path, error: &io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{what} {}: {error}", path.display()))
+}
+
+impl Server {
+    fn open(options: Options) -> io::Result<Server> {
+        unsafe {
+            libc::umask(0o022);
+        }
+        let runtime = options.runtime.clone();
+        fs::create_dir_all(&runtime).map_err(|e| failed("cannot make", &runtime, &e))?;
+        let path = runtime.join(control::SOCKET);
+        if UnixStream::connect(&path).is_ok() {
+            let text = format!("another rustysd answers at {}", path.display());
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, text));
+        }
+        // A leftover of one that did not end by itself, or nothing.
+        let _ = fs::remove_file(&path);
+        let control =
+            UnixListener::bind(&path).map_err(|e| failed("cannot listen at", &path, &e))?;
+        control.set_nonblocking(true)?;
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o666);
+        fs::set_permissions(&path, mode)?;
+        let signals =
+            sys::catch_signals(&[libc::SIGCHLD, libc::SIGTERM, libc::SIGINT, libc::SIGHUP])?;
+        let kernel_log = options.kernel_log;
+        let syslog_path = options.syslog_socket.clone();
+        let status = options.status_socket.clone();
+        let status_file = options.status_file.clone();
+        let mut manager = Manager::new(options);
+        let version = env!("CARGO_PKG_VERSION");
+        manager.log("", syslog::INFO, &format!("rustysd {version} started."));
+        if let Err(error) = sys::become_subreaper() {
+            let text = format!("Processes that leave their parent are not seen: {error}");
+            manager.log("", syslog::WARNING, &text);
+        }
+        if let Some(socket) = status {
+            match BootStatus::open(&socket, &status_file) {
+                Ok(status) => manager.status = status,
+                Err(error) => {
+                    let text = failed("cannot listen at", &socket, &error).to_string();
+                    manager.log("", syslog::WARNING, &text);
+                }
+            }
+        }
+        let syslog = syslog_path.and_then(|path| match open_syslog(&path) {
+            Ok(socket) => Some(socket),
+            Err(error) => {
+                let text = failed("cannot listen at", &path, &error).to_string();
+                manager.log("", syslog::WARNING, &text);
+                None
+            }
+        });
+        let kernel = if kernel_log {
+            match kmsg::Reader::open() {
+                Ok(reader) => Some(reader),
+                Err(error) => {
+                    let text = format!("The kernel's log is not read: {error}");
+                    manager.log("", syslog::NOTICE, &text);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let sequence = fs::read_to_string(runtime.join("kernel-sequence"))
+            .ok()
+            .and_then(|text| text.trim().parse().ok());
+        let mut server = Server {
+            manager,
+            signals,
+            control,
+            clients: Vec::new(),
+            kernel,
+            sequence,
+            syslog,
+        };
+        server.clear_leftovers();
+        Ok(server)
+    }
+
+    /// End what an earlier rustysd has started: its units start again.
+    fn clear_leftovers(&mut self) {
+        let mut count = self.manager.groups.clear();
+        let runtime = self.manager.options.runtime.clone();
+        let entries = ["notify", "invocations"]
+            .into_iter()
+            .filter_map(|name| fs::read_dir(runtime.join(name)).ok())
+            .flatten()
+            .flatten();
+        for entry in entries {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if !self.manager.groups.exists() && id.len() == 32 {
+                for pid in cgroup::search(&[], &id) {
+                    count += usize::from(sys::kill(pid, libc::SIGKILL).is_ok());
+                }
+            }
+            // Names are never used again, so one that stays is in nobody's way.
+            let _ = fs::remove_file(entry.path());
+        }
+        if count > 0 {
+            let text = format!("Ended {count} processes that an earlier rustysd had left.");
+            self.manager.log("", syslog::NOTICE, &text);
+        }
+    }
+
+    fn descriptors(&self) -> Vec<(Token, RawFd, i16)> {
+        let read = libc::POLLIN;
+        let mut list = vec![
+            (Token::Signals, self.signals.as_raw_fd(), read),
+            (Token::Control, self.control.as_raw_fd(), read),
+        ];
+        for client in &self.clients {
+            let write = if client.output.is_empty() {
+                0
+            } else {
+                libc::POLLOUT
+            };
+            let fd = client.stream.as_raw_fd();
+            list.push((Token::Client(fd), fd, read | write));
+        }
+        for pipe in &self.manager.pipes {
+            let fd = pipe.fd.as_raw_fd();
+            list.push((Token::Pipe(fd), fd, read));
+        }
+        for (pid, process) in &self.manager.processes {
+            if let Some(report) = &process.report {
+                list.push((Token::Report(*pid), report.as_raw_fd(), read));
+            }
+        }
+        for (name, unit) in &self.manager.units {
+            if let Some(notify) = &unit.service.notify {
+                list.push((Token::Notify(name.clone()), notify.as_raw_fd(), read));
+            }
+            let listens = unit.active == Active::Active && !unit.socket.running;
+            if listens && !self.manager.stopping {
+                for (index, fd) in unit.socket.descriptors.iter().enumerate() {
+                    list.push((Token::Socket(name.clone(), index), fd.as_raw_fd(), read));
+                }
+            }
+        }
+        if let Some(kernel) = &self.kernel {
+            list.push((Token::Kernel, kernel.fd(), read));
+        }
+        if let Some(syslog) = &self.syslog {
+            list.push((Token::Syslog, syslog.as_raw_fd(), read));
+        }
+        for (fd, events) in self.manager.status.descriptors() {
+            list.push((Token::Status, fd, events));
+        }
+        list
+    }
+
+    fn run(&mut self) -> io::Result<()> {
+        self.read_kernel();
+        self.manager.boot();
+        self.manager.settle();
+        loop {
+            self.answer_finished();
+            if self.manager.is_stopped() {
+                break;
+            }
+            let list = self.descriptors();
+            let wanted: Vec<(RawFd, i16)> = list.iter().map(|(_, fd, ev)| (*fd, *ev)).collect();
+            let events = sys::poll(&wanted, self.manager.wait_time())?;
+            let ready: Vec<Token> = list
+                .into_iter()
+                .zip(events)
+                .filter(|(_, event)| *event != 0)
+                .map(|((token, ..), _)| token)
+                .collect();
+            self.work(&ready);
+            self.manager.work_on_time();
+            self.manager.settle();
+        }
+        let pipes: Vec<RawFd> = self
+            .manager
+            .pipes
+            .iter()
+            .map(|p| p.fd.as_raw_fd())
+            .collect();
+        for fd in pipes {
+            self.read_pipe(fd);
+        }
+        self.manager
+            .log("", syslog::INFO, "All units are stopped. Ending.");
+        self.answer_finished();
+        for client in &mut self.clients {
+            // Whoever waits for the end sees the connection close.
+            let _ = client.stream.write_all(&std::mem::take(&mut client.output));
+        }
+        // The next one makes its own.
+        let _ = fs::remove_file(self.manager.options.runtime.join(control::SOCKET));
+        Ok(())
+    }
+
+    /// What services say comes before their end, and before new work for them.
+    fn work(&mut self, ready: &[Token]) {
+        for token in ready {
+            match token {
+                Token::Notify(name) => self.manager.read_notifications(name),
+                Token::Report(pid) => self.manager.process_reported(*pid),
+                Token::Pipe(fd) => self.read_pipe(*fd),
+                Token::Kernel => self.read_kernel(),
+                Token::Syslog => self.read_syslog(),
+                _ => {}
+            }
+        }
+        for token in ready {
+            match token {
+                Token::Signals => self.handle_signals(),
+                Token::Control => self.accept_clients(),
+                Token::Client(fd) => self.serve(*fd),
+                Token::Socket(name, index) => {
+                    // The work before may have changed what the socket does.
+                    let listens =
+                        self.manager.units.get(name).is_some_and(|unit| {
+                            unit.active == Active::Active && !unit.socket.running
+                        });
+                    if listens {
+                        self.manager.socket_ready(name, *index);
+                        // The state of one connection is settled before the next.
+                        self.manager.settle();
+                    }
+                }
+                Token::Status => {
+                    let mut status =
+                        std::mem::replace(&mut self.manager.status, BootStatus::none());
+                    status.work(|| self.manager.unit_states());
+                    self.manager.status = status;
+                }
+                _ => {}
+            }
+        }
+        self.clients.retain(|client| !client.done);
+    }
+
+    fn handle_signals(&mut self) {
+        let set = sys::take_signals(&self.signals);
+        let has = |signal: i32| set & (1 << signal) != 0;
+        if has(libc::SIGCHLD) {
+            while let Some((pid, exit)) = sys::reap() {
+                self.take_last_words(pid);
+                self.manager.process_exited(pid, exit);
+                self.manager.settle();
+            }
+        }
+        if has(libc::SIGHUP) {
+            self.manager.reload();
+        }
+        if has(libc::SIGTERM) || has(libc::SIGINT) {
+            self.manager.shut_down();
+        }
+    }
+
+    /// What a process said before it ended, which may still be unread.
+    fn take_last_words(&mut self, pid: i32) {
+        self.manager.process_reported(pid);
+        let Some(name) = self.manager.find_pid(pid) else {
+            return;
+        };
+        self.manager.read_notifications(&name);
+        let pipes: Vec<RawFd> = self
+            .manager
+            .pipes
+            .iter()
+            .filter(|pipe| pipe.unit == name)
+            .map(|pipe| pipe.fd.as_raw_fd())
+            .collect();
+        for fd in pipes {
+            self.read_pipe(fd);
+        }
+    }
+
+    // --- the log -------------------------------------------------------------------
+
+    fn read_pipe(&mut self, fd: RawFd) {
+        let find = |pipe: &crate::manager::Pipe| pipe.fd.as_raw_fd() == fd;
+        let Some(index) = self.manager.pipes.iter().position(find) else {
+            return;
+        };
+        let mut lines = Vec::new();
+        let mut closed = false;
+        let mut buffer = vec![0u8; 64 * 1024];
+        // A service that never stops printing must not hold up the others.
+        for _ in 0..16 {
+            let Some(pipe) = self.manager.pipes.get_mut(index) else {
+                return;
+            };
+            match sys::read(fd, &mut buffer) {
+                Ok(0) => {
+                    closed = true;
+                    break;
+                }
+                Ok(count) => {
+                    pipe.buffer
+                        .extend_from_slice(buffer.get(..count).unwrap_or_default());
+                    lines.extend(take_lines(&mut pipe.buffer));
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    closed = true;
+                    break;
+                }
+            }
+        }
+        if closed {
+            if let Some(pipe) = self.manager.pipes.get_mut(index) {
+                let rest = std::mem::take(&mut pipe.buffer);
+                if !rest.is_empty() {
+                    lines.push(String::from_utf8_lossy(&rest).into_owned());
+                }
+            }
+        }
+        for line in lines {
+            self.store_line(index, &line);
+        }
+        if closed {
+            self.manager.pipes.remove(index);
+        }
+    }
+
+    fn store_line(&mut self, index: usize, line: &str) {
+        let now = clock::monotonic();
+        let Some(pipe) = self.manager.pipes.get_mut(index) else {
+            return;
+        };
+        let mut lost = 0;
+        if pipe.since + RATE_INTERVAL <= now {
+            lost = pipe.count.saturating_sub(RATE_BURST);
+            pipe.count = 0;
+            pipe.since = now;
+        }
+        pipe.count = pipe.count.saturating_add(1);
+        let over = pipe.count > RATE_BURST;
+        let (mut level, mut text) = (pipe.level, line);
+        if pipe.prefixes {
+            if let Some((number, rest)) = syslog::prefix(line) {
+                level = (number & 7) as u8;
+                text = rest;
+            }
+        }
+        let record = Record {
+            time: clock::realtime(),
+            monotonic: now,
+            level,
+            facility: pipe.facility,
+            identifier: pipe.identifier.clone(),
+            pid: pipe.pid,
+            unit: pipe.unit.clone(),
+            transport: "stdout".to_string(),
+            message: text.to_string(),
+            boot: String::new(),
+        };
+        let (console, kernel) = (pipe.console, pipe.kernel);
+        if lost > 0 {
+            let text = format!("Suppressed {lost} messages from {}", record.unit);
+            self.manager.log(&record.unit, syslog::WARNING, &text);
+        }
+        if over {
+            return;
+        }
+        if !text.trim().is_empty() {
+            if let Some(unit) = self.manager.units.get_mut(&record.unit) {
+                unit.last_line = text.trim().chars().take(300).collect();
+            }
+        }
+        self.manager.store(&record);
+        if kernel {
+            self.manager.forward(&record);
+        }
+        if console {
+            let text = format!("{}[{}]: {text}", record.identifier, record.pid);
+            crate::exec::console(&text);
+        }
+    }
+
+    fn read_kernel(&mut self) {
+        let Some(kernel) = &mut self.kernel else {
+            return;
+        };
+        let offset = clock::realtime().saturating_sub(clock::monotonic());
+        let mut last = self.sequence;
+        // A kernel that logs without end must not hold up the rest.
+        for _ in 0..20_000 {
+            let Some(found) = kernel.take() else {
+                break;
+            };
+            if last.is_some_and(|last| found.sequence <= last) {
+                continue;
+            }
+            last = Some(found.sequence);
+            let mut record = Record {
+                time: offset + found.time,
+                monotonic: found.time,
+                level: found.level,
+                facility: found.facility,
+                identifier: "kernel".to_string(),
+                transport: "kernel".to_string(),
+                message: found.text,
+                ..Record::default()
+            };
+            if found.facility != 0 {
+                // Written there by a program, which may have been rustysd.
+                let forwarded = &mut self.manager.forwarded;
+                if let Some(index) = forwarded.iter().position(|text| *text == record.message) {
+                    forwarded.remove(index);
+                    continue;
+                }
+                let message = syslog::parse(&record.message);
+                let identifier = message.identifier.unwrap_or("unknown").to_string();
+                record.pid = message.pid.unwrap_or(0);
+                record.message = message.text.to_string();
+                record.identifier = identifier;
+            }
+            self.manager.journal.write(&record);
+        }
+        if last != self.sequence {
+            self.sequence = last;
+            if let Some(last) = last {
+                let path = self.manager.options.runtime.join("kernel-sequence");
+                // Without it a second rustysd in this boot logs the records again.
+                let _ = fs::write(path, last.to_string());
+            }
+        }
+    }
+
+    fn read_syslog(&mut self) {
+        let mut buffer = vec![0u8; 64 * 1024];
+        for _ in 0..256 {
+            let Some(socket) = &self.syslog else {
+                return;
+            };
+            let Ok((count, sender)) = sys::receive(socket.as_raw_fd(), &mut buffer) else {
+                return;
+            };
+            let text = String::from_utf8_lossy(buffer.get(..count).unwrap_or_default());
+            let message = syslog::parse(&text);
+            let unit = self.manager.find_pid(sender).unwrap_or_default();
+            let record = Record {
+                time: clock::realtime(),
+                monotonic: clock::monotonic(),
+                level: message.level,
+                facility: message.facility,
+                identifier: message
+                    .identifier
+                    .map_or_else(|| cgroup::command_name(sender), String::from),
+                pid: message.pid.unwrap_or(sender),
+                unit,
+                transport: "syslog".to_string(),
+                message: cut(message.text).to_string(),
+                boot: String::new(),
+            };
+            self.manager.store(&record);
+        }
+    }
+
+    // --- questions -----------------------------------------------------------------
+
+    fn accept_clients(&mut self) {
+        while let Ok((stream, _)) = self.control.accept() {
+            if self.clients.len() >= 256 || stream.set_nonblocking(true).is_err() {
+                continue;
+            }
+            let trusted = sys::peer(stream.as_raw_fd())
+                .is_ok_and(|(_, uid)| uid == 0 || uid == sys::effective_uid());
+            self.clients.push(Client {
+                stream,
+                input: Vec::new(),
+                output: Vec::new(),
+                trusted,
+                jobs: BTreeSet::new(),
+                results: Vec::new(),
+                asked: false,
+                done: false,
+            });
+        }
+    }
+
+    fn serve(&mut self, fd: RawFd) {
+        let find = |client: &Client| client.stream.as_raw_fd() == fd;
+        let Some(index) = self.clients.iter().position(find) else {
+            return;
+        };
+        let Some(client) = self.clients.get_mut(index) else {
+            return;
+        };
+        let mut buffer = [0u8; 16 * 1024];
+        loop {
+            match client.stream.read(&mut buffer) {
+                Ok(0) => {
+                    // Gone; the jobs go on.
+                    client.done = client.output.is_empty();
+                    break;
+                }
+                Ok(count) if !client.asked => {
+                    client
+                        .input
+                        .extend_from_slice(buffer.get(..count).unwrap_or_default());
+                    if client.input.len() > control::LONGEST {
+                        client.done = true;
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    client.done = true;
+                    return;
+                }
+            }
+        }
+        client.flush();
+        let Some(end) = client.input.iter().position(|byte| *byte == b'\n') else {
+            return;
+        };
+        if client.asked {
+            return;
+        }
+        client.asked = true;
+        let line: Vec<u8> = client.input.drain(..end).collect();
+        client.input.clear();
+        let trusted = client.trusted;
+        let answer = match serde_json::from_slice::<Request>(&line) {
+            Ok(request) if !trusted && !request.is_read_only() => {
+                Err(Refusal(4, "Access denied".to_string()))
+            }
+            Ok(request) => self.handle(&request),
+            Err(error) => Err(Refusal(1, format!("not a request: {error}"))),
+        };
+        let Some(client) = self.clients.get_mut(index) else {
+            return;
+        };
+        client.done = false;
+        match answer {
+            Ok((reply, jobs)) => {
+                if jobs.is_empty() {
+                    client.answer(&reply);
+                } else {
+                    client.jobs = jobs.into_iter().collect();
+                }
+            }
+            Err(Refusal(status, text)) => client.answer(&Reply::error(status, text)),
+        }
+    }
+
+    /// Tell those who wait how their jobs have ended.
+    fn answer_finished(&mut self) {
+        for (id, unit, result) in std::mem::take(&mut self.manager.finished) {
+            for client in &mut self.clients {
+                if client.jobs.remove(&id) {
+                    client.results.push(control::Job {
+                        unit: unit.clone(),
+                        result: result.name().to_string(),
+                    });
+                    if client.jobs.is_empty() {
+                        let jobs = std::mem::take(&mut client.results);
+                        client.answer(&Reply {
+                            jobs,
+                            ..Reply::default()
+                        });
+                    }
+                }
+            }
+        }
+        self.clients.retain(|client| !client.done);
+    }
+
+    /// Names with wildcards stand for the units that are loaded.
+    fn expand(&self, list: &[String]) -> Vec<String> {
+        let mut found = Vec::new();
+        for name in list {
+            if name.contains(['*', '?', '[']) {
+                found.extend(
+                    self.manager
+                        .units
+                        .keys()
+                        .filter(|unit| names::glob(name, unit))
+                        .cloned(),
+                );
+            } else {
+                found.push(names::complete(name));
+            }
+        }
+        found
+    }
+
+    /// The answer, and the jobs that it has to wait for.
+    fn handle(&mut self, request: &Request) -> Result<(Reply, Vec<u64>), Refusal> {
+        let list = self.expand(&request.units);
+        let changes = !request.is_read_only() && request.verb != "reset-failed";
+        for name in &list {
+            if !names::is_valid(name) {
+                return Err(Refusal(1, format!("Unit name {name} is not valid.")));
+            }
+            if names::is_template(name) && changes {
+                let text = format!("Unit name {name} is missing the instance name.");
+                return Err(Refusal(1, text));
+            }
+        }
+        if changes {
+            self.check_manual(&request.verb, &list)?;
+        }
+        let manager = &mut self.manager;
+        let up = |manager: &Manager, name: &String| {
+            let real = manager.aliases.get(name).unwrap_or(name);
+            manager
+                .units
+                .get(real)
+                .is_some_and(|unit| !unit.active.is_down())
+        };
+        let mut reply = Reply::default();
+        let jobs = match request.verb.as_str() {
+            "start" => manager.start(&list)?,
+            "isolate" => manager.start_only(&list, true)?,
+            "stop" => manager.stop(&list),
+            "restart" => manager.restart(&list, false)?,
+            "try-restart" => manager.restart(&list, true)?,
+            "reload" => manager.reload_units(&list)?,
+            "reload-or-restart" | "try-reload-or-restart" => {
+                let only_running = request.verb.starts_with("try-");
+                let mut jobs = Vec::new();
+                for name in &list {
+                    let real = manager.load(name);
+                    let one = std::slice::from_ref(&real);
+                    jobs.extend(if manager.can_reload(&real) && up(manager, &real) {
+                        manager.reload_units(one)?
+                    } else {
+                        manager.restart(one, only_running)?
+                    });
+                }
+                jobs
+            }
+            "kill" => {
+                for name in &list {
+                    if !up(manager, name) {
+                        return Err(Refusal(1, format!("Unit {name} is not loaded.")));
+                    }
+                    let real = manager.load(name);
+                    if manager.kill_unit(&real, &request.whom, request.signal) == 0 {
+                        return Err(Refusal(1, format!("No process of {name} to signal.")));
+                    }
+                }
+                Vec::new()
+            }
+            "reset-failed" => {
+                manager.reset_failed(&list);
+                Vec::new()
+            }
+            "daemon-reload" => {
+                manager.reload();
+                Vec::new()
+            }
+            "manager" => {
+                reply.manager = manager.describe_manager();
+                Vec::new()
+            }
+            "list" => {
+                reply.manager = manager.describe_manager();
+                let all: Vec<String> = manager.units.keys().cloned().collect();
+                reply.units = all
+                    .iter()
+                    .filter_map(|name| manager.describe(name, false))
+                    .collect();
+                Vec::new()
+            }
+            "status" => {
+                reply.manager = manager.describe_manager();
+                for name in &list {
+                    let real = manager.load(name);
+                    reply.units.extend(manager.describe(&real, true));
+                }
+                Vec::new()
+            }
+            other => return Err(Refusal(1, format!("unknown verb '{other}'"))),
+        };
+        let jobs = if request.no_block { Vec::new() } else { jobs };
+        Ok((reply, jobs))
+    }
+
+    /// What a unit refuses to people.
+    fn check_manual(&mut self, verb: &str, list: &[String]) -> Result<(), Refusal> {
+        for name in list {
+            let real = self.manager.load(name);
+            let Some(unit) = self.manager.units.get(&real) else {
+                continue;
+            };
+            let config = &unit.config;
+            let stops = matches!(verb, "stop" | "restart" | "try-restart");
+            let starts = matches!(verb, "start" | "restart" | "isolate" | "reload-or-restart");
+            if stops && config.refuse_manual_stop || starts && config.refuse_manual_start {
+                let text = format!(
+                    "Operation refused, unit {name} may be requested by dependency only (it is \
+                     configured to refuse manual start/stop)."
+                );
+                return Err(Refusal(4, text));
+            }
+            if verb == "isolate" && unit.load == LoadState::Loaded && !config.allow_isolate {
+                let text = "Operation refused, unit may not be isolated.".to_string();
+                return Err(Refusal(4, text));
+            }
+            let missing = unit.load == LoadState::NotFound && unit.active.is_down();
+            if missing && matches!(verb, "stop" | "try-restart" | "kill") {
+                return Err(Refusal(5, format!("Unit {name} not loaded.")));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Client {
+    fn answer(&mut self, reply: &Reply) {
+        let mut line = serde_json::to_vec(reply).unwrap_or_default();
+        line.push(b'\n');
+        self.output.extend(line);
+        self.flush();
+    }
+
+    /// Send what can be sent now. After the answer the connection ends.
+    fn flush(&mut self) {
+        while !self.output.is_empty() {
+            match self.stream.write(&self.output) {
+                Ok(count) if count > 0 => {
+                    self.output.drain(..count);
+                    self.done = self.output.is_empty();
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+                _ => {
+                    self.done = true;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn open_syslog(path: &Path) -> io::Result<UnixDatagram> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let socket = UnixDatagram::bind(path)?;
+    socket.set_nonblocking(true)?;
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o666);
+    fs::set_permissions(path, mode)?;
+    sys::set_option(socket.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PASSCRED, 1)?;
+    Ok(socket)
+}
+
+fn cut(text: &str) -> &str {
+    match text
+        .char_indices()
+        .find(|(index, _)| *index >= journal::LONGEST)
+    {
+        Some((index, _)) => text.get(..index).unwrap_or(text),
+        None => text,
+    }
+}
+
+/// The complete lines of a buffer, and a line that is too long in pieces.
+fn take_lines(buffer: &mut Vec<u8>) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    loop {
+        let rest = buffer.get(start..).unwrap_or_default();
+        let window = rest.get(..journal::LONGEST).unwrap_or(rest);
+        let (length, skip) = match window.iter().position(|byte| *byte == b'\n') {
+            Some(end) => (end, end + 1),
+            None if rest.len() >= journal::LONGEST => (journal::LONGEST, journal::LONGEST),
+            None => break,
+        };
+        let line = rest.get(..length).unwrap_or_default();
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        lines.push(String::from_utf8_lossy(line).into_owned());
+        start += skip;
+    }
+    buffer.drain(..start.min(buffer.len()));
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_of_a_pipe() {
+        let mut buffer = b"one\ntwo\r\n\nthr".to_vec();
+        assert_eq!(take_lines(&mut buffer), ["one", "two", ""]);
+        assert_eq!(buffer, b"thr");
+        let mut buffer = vec![b'x'; journal::LONGEST + 5];
+        assert_eq!(take_lines(&mut buffer).len(), 1);
+        assert_eq!(buffer.len(), 5);
+    }
+
+    #[test]
+    fn long_messages_are_cut_between_characters() {
+        let text = "é".repeat(journal::LONGEST);
+        assert!(cut(&text).len() <= journal::LONGEST + 1);
+        assert_eq!(cut("short"), "short");
+    }
+
+    #[test]
+    fn the_unit_of_the_kernels_command_line() {
+        let unit = |line| unit_of_command_line(line);
+        assert_eq!(unit("ro quiet"), None);
+        assert_eq!(unit("ro single").as_deref(), Some("rescue.target"));
+        assert_eq!(
+            unit("ro systemd.unit=graphical.target").as_deref(),
+            Some("graphical.target")
+        );
+        assert_eq!(unit("systemd.unit=a!b"), None);
+    }
+
+    #[test]
+    fn options() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(parse(&args(&["--nope"])).is_err());
+        assert!(parse(&args(&["--unit"])).is_err());
+        assert!(parse(&args(&["--forward=loud"])).is_err());
+        assert!(matches!(parse(&args(&["--version"])), Ok(Parsed::Print(_))));
+        let Ok(Parsed::Run(options)) = parse(&args(&[
+            "--unit=a",
+            "--unit-path=/x",
+            "--status-socket=/r/boot-status.sock",
+            "--forward=none",
+        ])) else {
+            panic!();
+        };
+        assert_eq!(options.unit.as_deref(), Some("a.service"));
+        assert_eq!(options.paths.directories, [PathBuf::from("/x")]);
+        assert_eq!(options.status_file, PathBuf::from("/r/boot-status"));
+        assert_eq!(options.forward, None);
+    }
+}

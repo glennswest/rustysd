@@ -1,0 +1,7 @@
+[Unit]
+Description=Package repositories
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/stormdnf --root / repolist
+MemoryMax=64M

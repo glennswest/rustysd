@@ -1,0 +1,6 @@
+[Unit]
+Description=System Time Synchronized
+Documentation=man:systemd.special(7)
+After=time-set.target
+RefuseManualStart=yes
+DefaultDependencies=no

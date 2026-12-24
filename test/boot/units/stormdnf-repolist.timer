@@ -1,0 +1,6 @@
+[Unit]
+Description=Look at the package repositories soon after the boot
+
+[Timer]
+OnBootSec=2s
+OnUnitActiveSec=1d
