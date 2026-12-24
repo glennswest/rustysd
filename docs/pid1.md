@@ -21,6 +21,10 @@ Run `/usr/bin/rustysd` with no argument. It starts `default.target`, or the unit
 If it ends and PID 1 did not ask for that, start it again. The new one ends what the old
 one left and starts the units again. Only one can run: a second one ends with status 1.
 
+It does not know what had run before: a `Type=oneshot` unit with `RemainAfterExit=yes` runs
+again. One that may run only once in a boot leaves a file in `/run` and has
+`ConditionPathExists=!` for it.
+
 rustysd is the reaper of its services' orphans. PID 1 reaps the others, which are there
 only after a crash.
 
