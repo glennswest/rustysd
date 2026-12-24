@@ -211,9 +211,6 @@ impl Calendar {
         if self.weekdays != 0 && self.weekdays & (1 << weekday) == 0 {
             return false;
         }
-        if !matches(&self.month, month) {
-            return false;
-        }
         if !self.from_end {
             return matches(&self.day, day);
         }
@@ -252,6 +249,14 @@ impl Calendar {
                 year += 1;
                 (month, day, first) = (1, 1, false);
                 weekday = weekday_of(year, 1, 1);
+                continue;
+            }
+            if !matches(&self.month, month) {
+                (month, day, first) = (month + 1, 1, false);
+                if month > 12 {
+                    (year, month) = (year + 1, 1);
+                }
+                weekday = weekday_of(year, month, 1);
                 continue;
             }
             if self.has_day(year, month, day, weekday) {
