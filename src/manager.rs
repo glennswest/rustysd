@@ -1916,6 +1916,10 @@ impl Manager {
             } else {
                 State::Done
             };
+            if self.boot_done && matches!(state, State::Waiting | State::Working) {
+                // The boot is over. A service that comes back is no progress of it.
+                continue;
+            }
             let reason = failed.map(|name| self.reason(&name)).unwrap_or_default();
             lines.extend(self.status.set(stage, state, &reason));
         }

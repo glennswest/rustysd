@@ -35,6 +35,9 @@ and `System services` for the others.
 **The reason** is the last `STATUS=` that the service sent with `sd_notify`, or the last
 line that it printed. So a service explains itself by printing one good sentence last.
 
+After the boot a stage changes only between `done` and `failed`: a service that is
+restarted does not take it back to `working`.
+
 The console gets one line per change: `Network: working`, `Network: done`,
 `Network failed: no DHCP answer on eth0`.
 

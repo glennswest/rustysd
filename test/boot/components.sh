@@ -3,7 +3,6 @@
 # files, at fixed commits: `test/boot/components.sh DIR` puts them in DIR/bin.
 set -euo pipefail
 TINYCLOUDINIT=24a533d8f0337221784478998537db8aac8d398c # v1.2.0
-STORMSHELL=cce227fcd12c8a3bb9e252d7c94bbcbc5b662ea1
 STORMDNF=59909b0ed583231ebcbd9fe7da62c789c69f9a60
 LITE=561c7745ff83010b06d25d314c954500293f19e3 # it keeps the Cargo.lock of stormdnf
 
@@ -27,8 +26,6 @@ static() { # repository program: without C code, so the toolchain's linker does
 checkout tinycloudinit "$TINYCLOUDINIT"
 static tinycloudinit tinycloudinit
 install -m 644 "$dir/tinycloudinit/systemd/tinycloudinit.service" "$dir/bin/"
-checkout stormshell "$STORMSHELL"
-static stormshell console-login
 checkout stormdnf "$STORMDNF"
 checkout stormcos-lite "$LITE"
 cp "$dir/stormcos-lite/deploy/stormdnf.Cargo.lock" "$dir/stormdnf/Cargo.lock"

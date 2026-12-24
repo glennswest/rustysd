@@ -44,7 +44,7 @@ class Machine:
         self.connection.settimeout(0.5)
 
     def console(self):
-        with open(self.log, encoding="utf-8", errors="replace") as file:
+        with open(self.log, encoding="utf-8", errors="replace", newline="") as file:
             return file.read().replace("\r", "")
 
     def read_until(self, pattern, seconds):

@@ -6,12 +6,16 @@ Before=getty.target
 IgnoreOnIsolate=yes
 
 [Service]
-# It opens the terminal itself, and makes it the terminal of its shell.
-ExecStart=/usr/bin/console-login /dev/%I
+# A shell of root that has the terminal, without a password, as StormCOS Lite has it.
+ExecStart=-/bin/sh -l
+WorkingDirectory=/root
+Environment=HOME=/root USER=root LOGNAME=root
 Type=idle
-Environment=TERM=vt220
-StandardOutput=journal
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
 Restart=always
 RestartSec=0
-KillMode=control-group
 SendSIGHUP=yes

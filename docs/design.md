@@ -85,5 +85,5 @@ The files are readable by root and the group of the directory, as they can have 
 
 `deploy/check.sh` has all: the tests in the modules, every setting (`tests/options.rs`),
 damaged input (`tests/fuzz.rs`), the real program with units of its own
-(`tests/manager.rs`), and a boot in QEMU with Fedora's own sshd units, the console login,
+(`tests/manager.rs`), and a boot in QEMU with Fedora's own sshd units, a console login,
 tinycloudinit and stormdnf (`test/boot/`).

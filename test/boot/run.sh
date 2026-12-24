@@ -4,8 +4,8 @@
 #   test/boot/run.sh BINARY       an x86_64 rustysd
 #
 # PID 1 is init.rs. The units of sshd are those of this machine's openssh-server
-# package, unchanged, and so is the one of tinycloudinit; the console login,
-# tinycloudinit and stormdnf are those of StormCOS Lite (components.sh). check.py
+# package, unchanged, and so is the one of tinycloudinit; tinycloudinit and stormdnf
+# are those of StormCOS Lite (components.sh). check.py
 # boots it, and looks at it over SSH and from the login on the second serial port.
 #
 # The kernel is that of this machine. The root is an initramfs.
@@ -65,11 +65,10 @@ for file in /usr/libexec/openssh/*; do
   mv "$tree/usr/bin/$(basename "$file")" "$tree/usr/libexec/openssh/"
 done
 ln -s bash "$tree/usr/bin/sh"
-ln -s bash "$tree/usr/bin/brush" # console-login starts this shell
 install -m 755 "$binary" "$tree/usr/bin/rustysd"
 ln -s rustysd "$tree/usr/bin/systemctl"
 ln -s rustysd "$tree/usr/bin/journalctl"
-install -m 755 "$components"/{console-login,stormdnf} "$tree/usr/bin/"
+install -m 755 "$components/stormdnf" "$tree/usr/bin/"
 install -m 755 "$components/tinycloudinit" "$tree/usr/local/sbin/"
 
 # The units, and what is enabled.
