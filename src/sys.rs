@@ -62,6 +62,10 @@ pub fn access(path: &Path, mode: libc::c_int) -> bool {
     cpath(path).is_ok_and(|path| unsafe { libc::access(path.as_ptr(), mode) } == 0)
 }
 
+pub fn own_pid() -> i32 {
+    unsafe { libc::getpid() }
+}
+
 pub fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
