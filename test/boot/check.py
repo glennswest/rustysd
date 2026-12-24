@@ -3,6 +3,7 @@
 login on the second serial port."""
 
 import argparse
+import codecs
 import json
 import re
 import socket
@@ -39,6 +40,7 @@ class Machine:
         self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
         self.number = 0
         self.buffer = ""
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.connection = socket.socket(socket.AF_UNIX)
         wait(lambda: self.connection.connect_ex(self.login) == 0, 30, "QEMU")
         self.connection.settimeout(0.5)
@@ -60,7 +62,7 @@ class Machine:
                 continue
             if not data:
                 break
-            self.buffer += data.decode("utf-8", "replace").replace("\r", "")
+            self.buffer += self.decoder.decode(data).replace("\r", "")
         raise TimeoutError(f"no {pattern!r} on the login: {self.buffer[-2000:]!r}")
 
     def log_in(self, seconds=120):
@@ -202,7 +204,7 @@ def whole_system(machine):
     expect("limits of a control group", text == "33554432\n9\n", text)
 
     print("-- another user")
-    code, text = machine.run("systemctl start as-nobody; journalctl -o cat -t bash -u as-nobody")
+    code, text = machine.run("systemctl start as-nobody || journalctl -u as-nobody; journalctl -o cat -t bash -u as-nobody")
     lines = text.splitlines()
     expect("User=", lines[:3] == ["nobody nobody /", "/var/lib/n 65534", "10"], text)
     expect("the capabilities", "CapEff:\t0000000000000400" in lines and "CapBnd:\t0000000000000401" in lines, text)

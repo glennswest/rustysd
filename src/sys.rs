@@ -254,6 +254,7 @@ const EXIT_NAMES: &[(i32, &str)] = &[
     (220, "SETSID"),
     (222, "STDERR"),
     (227, "NO_NEW_PRIVILEGES"),
+    (255, "EXCEPTION"),
 ];
 
 pub fn exit_status_name(code: i32) -> Option<&'static str> {

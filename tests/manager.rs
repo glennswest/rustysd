@@ -168,7 +168,8 @@ impl System {
 
     fn wait_for_log(&self, unit: &str, text: &str) {
         self.wait(&format!("{unit} logs {text}"), || {
-            self.log(&format!("-u {unit}")).contains(text).then_some(())
+            let log = self.log(&format!("-u {unit}"));
+            log.lines().any(|line| line == text).then_some(())
         });
     }
 

@@ -10,6 +10,7 @@
 #
 # The kernel is that of this machine. The root is an initramfs.
 set -euo pipefail
+umask 022
 binary=$(realpath "$1")
 cd "$(dirname "$0")"
 repo=$(cd ../.. && pwd)
@@ -121,7 +122,7 @@ add_module() {
   done
 }
 for module in ahci sr_mod isofs e1000e; do add_module "$module"; done
-(cd "$tree" && find . | cpio -o -H newc --quiet) | gzip -1 >"$work/initramfs"
+(cd "$tree" && find . | cpio -o -H newc -R 0:0 --quiet) | gzip -1 >"$work/initramfs"
 
 # The seed. The key is made for this run.
 ssh-keygen -q -t ed25519 -N '' -C boot-test -f "$work/key"

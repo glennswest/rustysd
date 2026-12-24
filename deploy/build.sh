@@ -7,6 +7,7 @@
 #
 # Paths, owners and times are fixed, so that a commit and a compiler give one hash.
 set -euo pipefail
+umask 022
 cd "$(dirname "$0")/.."
 root=$PWD
 out=$root/tmp/out
@@ -44,7 +45,7 @@ for arch in x86_64 aarch64; do
   ln -s rustysd "$stage/journalctl"
   install -m 644 README.md LICENSE docs/pid1.md docs/options.md docs/protocols.md "$stage/"
   tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
-    -cf - . | gzip -n -9 >"$out/$name.tar.gz"
+    -cf - README.md LICENSE pid1.md options.md protocols.md rustysd systemctl journalctl | gzip -n -9 >"$out/$name.tar.gz"
   rm -r "$stage"
 done
 (cd "$out" && sha256sum ./*.tar.gz bin/*/rustysd | sed 's, \./, ,' | tee SHA256SUMS)

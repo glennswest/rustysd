@@ -45,7 +45,7 @@ PID 1 may have signals blocked to wait for them; rustysd clears the mask it inhe
 | `systemctl reboot` | `SIGRTMIN+5` | 39 |
 
 PID 1 then sends `SIGTERM` to rustysd, waits for its end, unmounts, and calls `reboot(2)`.
-If PID 1 neither handles nor blocks the signal, `systemctl` says so and does nothing;
+If rustysd has no `SIGTERM` after 5 s, `systemctl` says that PID 1 did nothing;
 `--force` calls `reboot(2)` itself, and nothing is stopped first.
 
 ## Files

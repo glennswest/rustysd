@@ -1281,19 +1281,6 @@ fn show(options: &Options, out: &mut String) -> Outcome {
 
 // --- the machine ---------------------------------------------------------------------
 
-/// Whether a process does something with this signal: it has a handler, or it blocks
-/// the signal to wait for it, as with signalfd(2).
-fn catches(status: &str, signal: i32) -> bool {
-    status
-        .lines()
-        .filter_map(|line| {
-            line.strip_prefix("SigCgt:")
-                .or_else(|| line.strip_prefix("SigBlk:"))
-        })
-        .filter_map(|mask| u64::from_str_radix(mask.trim(), 16).ok())
-        .any(|mask| signal > 0 && mask & (1 << (signal - 1)) != 0)
-}
-
 /// PID 1 ends the system. It gets the signals that systemd's has.
 fn power(options: &Options) -> Outcome {
     let verb = options.verb.as_str();
@@ -1321,17 +1308,22 @@ fn power(options: &Options) -> Outcome {
             "poweroff" => 4,
             _ => 5,
         };
-    let status = std::fs::read_to_string("/proc/1/status").unwrap_or_default();
-    if !catches(&status, signal) {
-        let text = format!(
-            "Failed to {verb}: PID 1 does not take the signal for it (SIGRTMIN+{}). \
-             'systemctl {verb} --force' does it at once.",
-            signal - sys::RTMIN
-        );
-        return Err((1, text));
-    }
     sys::kill(1, signal).map_err(|error| (1, format!("Failed to {verb}: {error}")))?;
-    Ok(0)
+    // The kernel drops a signal that PID 1 does not take, and nothing in /proc shows
+    // one that waits for it. So look whether the end has begun.
+    for _ in 0..50 {
+        let begun = ask(&Request::new("manager")).map_or(true, |r| r.manager.state == "stopping");
+        if begun {
+            return Ok(0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let text = format!(
+        "Failed to {verb}: PID 1 does nothing with the signal for it (SIGRTMIN+{}). \
+         'systemctl {verb} --force' does it at once.",
+        signal - sys::RTMIN
+    );
+    Err((1, text))
 }
 
 #[cfg(test)]
@@ -1516,15 +1508,5 @@ mod tests {
                 "{property}"
             );
         }
-    }
-
-    #[test]
-    fn signals_that_pid_1_takes() {
-        let status = "Name:\tinit\nSigCgt:\t0000001c00000000\n";
-        assert!(catches(status, 35));
-        assert!(catches(status, 37));
-        assert!(!catches(status, 38));
-        assert!(!catches("", 35));
-        assert!(catches("SigBlk:\tffffffffffffffff\n", 39));
     }
 }
