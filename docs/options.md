@@ -15,9 +15,9 @@ them. `rustysd --check=NAME` prints the same without starting anything.
 |---|---|
 | `.service`, `.socket`, `.timer`, `.target` | all of it, as below |
 | `.device` | `dev-ttyS0.device` is up while `/dev/ttyS0` exists; it is looked at every 250 ms while something waits for it, and every 5 s after that; the wait ends after 90 s |
-| `.mount` | up if something is mounted there; PID 1 mounts, rustysd does not |
+| `.mount` | up if something is mounted there; PID 1 mounts, rustysd does not (#5) |
 | `.slice` | always up; it names a control group |
-| `.path`, `.automount`, `.swap`, `.scope` | not loaded; the log says so |
+| `.path` (#3), `.automount`, `.swap` (#5), `.scope` | not loaded; the log says so |
 
 Where a target is not in a file, rustysd has it built in (`units/`).
 

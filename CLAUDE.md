@@ -43,9 +43,20 @@ See [docs/design.md](docs/design.md).
 - [x] 5. `systemctl`.
 - [x] 6. Boot status on a socket and in a file (stormcos-lite#43).
 - [x] Boot test in QEMU: login, network, cloud-init, SSH by socket activation, stormdnf.
-- [ ] The boot of a real Lite image: stormcos-lite#44 adopts rustysd.
+- [x] The boot of a real Lite image in QEMU, StormKernel and Linux (stormcos-lite b060d74, reported on #1).
+- [ ] On Lite: SSH by socket activation (stormshell-admin#69), rustysd killed, `reboot`, the status socket, skboot1 (stormcos-lite#44).
+- [ ] The control socket for root alone (mode 0600)? It takes `systemctl status` from ordinary users. Asked on #1; the code waits on `wip/1-root-only`.
+
+The owner's comments on #1 ask for more than its six parts. Absent, and filed:
+
+- [ ] #4: journald's protocol, file format and `journald.conf`, forwarding.
+- [ ] #5: `.mount`, `.automount`, `.swap`, network file systems. Lite's PID 1 mounts `/etc/fstab`.
+- [ ] #6: `systemd-tmpfiles`, `hostnamectl` and the like, `systemd-analyze`, `rsdctl`.
 
 ## Lessons
+
+- `gh` without `-R glennswest/rustysd` asks the upstream repository here.
+- Read an issue's comments again before saying that it is done: they grow while you work.
 
 - A Rust `Command` hands on the signal mask of its parent. A PID 1 that waits for blocked
   signals starts rustysd with `SIGCHLD` blocked; rustysd clears the mask itself.
