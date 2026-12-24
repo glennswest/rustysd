@@ -960,9 +960,15 @@ impl Manager {
                 }
             }
         }
-        // A connection whose service never ran has no change of state to end it.
-        if result != JobResult::Done && self.units.get(name).is_some_and(|u| u.active.is_down()) {
-            self.connection_ended(name);
+        // A unit that never ran has no change of state for its socket, timer or connection.
+        let state = self.units.get(name).map(|unit| unit.active);
+        if let (JobKind::Start, Some(state), true) = (job.kind, state, result != JobResult::Done) {
+            if state.is_down() {
+                for trigger in self.triggered_by(name) {
+                    self.trigger_changed(&trigger, state);
+                }
+                self.connection_ended(name);
+            }
         }
     }
 
@@ -1224,8 +1230,13 @@ impl Manager {
             unit.service.phase = Phase::Failed;
             unit.service.restart_at = None;
             if unit.active == Active::Failed {
-                // No change of state tells the job.
-                self.finish_job(name, JobResult::Failed);
+                // It has failed again. The job and the socket of the unit wait for that.
+                self.changes.push_back(Change {
+                    unit: name.to_string(),
+                    old: Active::Failed,
+                    new: Active::Failed,
+                    sub: "failed",
+                });
                 return;
             }
         }
@@ -1583,8 +1594,8 @@ impl Manager {
         }
         self.set_state(name, Active::Active, "running");
         match self.start(&[service]) {
-            // Skipped by a condition or not, the unit reports when it is down. If it
-            // is up already there is nothing to do until it stops.
+            // The end of the job or of the unit moves the timer on. If the unit is up
+            // already, there is nothing to do until it stops.
             Ok(_) => {}
             Err(Refusal(_, text)) => {
                 self.log(name, syslog::ERROR, &format!("{name}: {text}"));
@@ -1617,9 +1628,6 @@ impl Manager {
                 Kind::Timer if unit.active == Active::Active => {
                     if unit.timer.next.is_due(now, realtime) {
                         timers.push(name.clone());
-                    } else if unit.timer.running && self.is_trigger_idle(unit) {
-                        // The start came to nothing: a condition, or a dependency.
-                        timers.push(name.clone());
                     }
                 }
                 Kind::Service if unit.service.next_deadline().is_some_and(|t| t <= now) => {
@@ -1632,26 +1640,11 @@ impl Manager {
             self.check_device(&name);
         }
         for name in timers {
-            let running = self.units.get(&name).is_some_and(|u| u.timer.running);
-            if running {
-                if let Some(unit) = self.units.get_mut(&name) {
-                    unit.timer.running = false;
-                }
-                self.arm_timer(&name);
-            } else {
-                self.timer_elapsed(&name);
-            }
+            self.timer_elapsed(&name);
         }
         for name in services {
             self.service_deadline(&name, now);
         }
-    }
-
-    fn is_trigger_idle(&self, unit: &Unit) -> bool {
-        let other = unit.config.trigger().unwrap_or_default();
-        let real = self.canonical(&other);
-        !self.jobs.contains_key(real)
-            && self.units.get(real).is_none_or(|unit| unit.active.is_down())
     }
 
     /// Milliseconds until something is due.
@@ -1677,9 +1670,6 @@ impl Manager {
                 }
                 if let Some(time) = unit.timer.next.realtime {
                     at(now + time.saturating_sub(realtime));
-                }
-                if unit.timer.running && self.is_trigger_idle(unit) {
-                    at(now);
                 }
             }
         }

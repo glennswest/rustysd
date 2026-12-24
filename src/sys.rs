@@ -170,11 +170,16 @@ const SIGNALS: &[(&str, i32)] = &[
     ("SYS", libc::SIGSYS),
 ];
 
+/// The first real-time signal as systemd and glibc count. musl says 35, because it
+/// has one more for itself, and that would be another signal to everybody else.
+pub const RTMIN: i32 = 34;
+pub const RTMAX: i32 = 64;
+
 pub fn signal_name(signal: i32) -> String {
     match SIGNALS.iter().find(|(_, number)| *number == signal) {
         Some((name, _)) => (*name).to_string(),
-        None if signal >= libc::SIGRTMIN() && signal <= libc::SIGRTMAX() => {
-            format!("RTMIN+{}", signal - libc::SIGRTMIN())
+        None if signal >= RTMIN && signal <= RTMAX => {
+            format!("RTMIN+{}", signal - RTMIN)
         }
         None => signal.to_string(),
     }
@@ -182,7 +187,7 @@ pub fn signal_name(signal: i32) -> String {
 
 /// `SIGTERM`, `TERM`, `15`, `SIGRTMIN+3` or `RTMAX-1`.
 pub fn parse_signal(text: &str) -> Option<i32> {
-    let real_time = libc::SIGRTMIN()..=libc::SIGRTMAX();
+    let real_time = RTMIN..=RTMAX;
     if let Ok(number) = text.parse::<i32>() {
         return (1..=*real_time.end()).contains(&number).then_some(number);
     }
@@ -319,7 +324,7 @@ pub fn take_signals(reader: &OwnedFd) -> u32 {
 /// Give a new process the default action for every signal, and an empty mask.
 pub fn reset_signals() {
     unsafe {
-        for signal in 1..=libc::SIGRTMAX() {
+        for signal in 1..=RTMAX {
             if signal != libc::SIGKILL && signal != libc::SIGSTOP {
                 libc::signal(signal, libc::SIG_DFL);
             }
@@ -512,8 +517,8 @@ mod tests {
         assert_eq!(parse_signal("SIGTERM"), Some(15));
         assert_eq!(parse_signal("TERM"), Some(15));
         assert_eq!(parse_signal("9"), Some(9));
-        assert_eq!(parse_signal("SIGRTMIN+5"), Some(libc::SIGRTMIN() + 5));
-        assert_eq!(parse_signal("RTMAX-1"), Some(libc::SIGRTMAX() - 1));
+        assert_eq!(parse_signal("SIGRTMIN+5"), Some(39));
+        assert_eq!(parse_signal("RTMAX-1"), Some(RTMAX - 1));
         for bad in ["", "SIG", "0", "-1", "999", "SIGRTMIN+99", "RTMIN-1", "term"] {
             assert_eq!(parse_signal(bad), None, "{bad}");
         }

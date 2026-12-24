@@ -1227,13 +1227,17 @@ fn show(options: &Options, out: &mut String) -> Outcome {
 
 // --- the machine ---------------------------------------------------------------------
 
-/// Whether a process has a handler for this signal.
+/// Whether a process does something with this signal: it has a handler, or it blocks
+/// the signal to wait for it, as with signalfd(2).
 fn catches(status: &str, signal: i32) -> bool {
     status
         .lines()
-        .find_map(|line| line.strip_prefix("SigCgt:"))
-        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
-        .is_some_and(|mask| signal > 0 && mask & (1 << (signal - 1)) != 0)
+        .filter_map(|line| {
+            line.strip_prefix("SigCgt:")
+                .or_else(|| line.strip_prefix("SigBlk:"))
+        })
+        .filter_map(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .any(|mask| signal > 0 && mask & (1 << (signal - 1)) != 0)
 }
 
 /// PID 1 ends the system. It gets the signals that systemd's has.
@@ -1254,7 +1258,7 @@ fn power(options: &Options) -> Outcome {
         }
         return Err((1, format!("Failed to {verb}: {}", io::Error::last_os_error())));
     }
-    let signal = libc::SIGRTMIN()
+    let signal = sys::RTMIN
         + match verb {
             "halt" => 3,
             "poweroff" => 4,
@@ -1265,7 +1269,7 @@ fn power(options: &Options) -> Outcome {
         let text = format!(
             "Failed to {verb}: PID 1 does not take the signal for it (SIGRTMIN+{}). \
              'systemctl {verb} --force' does it at once.",
-            signal - libc::SIGRTMIN()
+            signal - sys::RTMIN
         );
         return Err((1, text));
     }
@@ -1441,5 +1445,6 @@ mod tests {
         assert!(catches(status, 37));
         assert!(!catches(status, 38));
         assert!(!catches("", 35));
+        assert!(catches("SigBlk:\tffffffffffffffff\n", 39));
     }
 }

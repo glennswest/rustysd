@@ -195,6 +195,12 @@ impl Drop for System {
     }
 }
 
+fn forever() -> ! {
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
 fn notify(text: &str) {
     let socket = UnixDatagram::unbound().unwrap();
     let path = std::env::var("NOTIFY_SOCKET").unwrap();
@@ -206,9 +212,6 @@ fn notify(text: &str) {
 fn helper() {
     let Ok(what) = std::env::var("HELPER") else {
         return;
-    };
-    let forever = || loop {
-        std::thread::sleep(Duration::from_secs(3600));
     };
     let base = PathBuf::from(std::env::var("BASE").unwrap_or_default());
     match what.as_str() {
@@ -767,7 +770,8 @@ fn unit_files_are_enabled_and_read_again() {
     let start = system.systemctl("start c");
     assert!(start.err.contains("Unit c.service is masked."), "{start:?}");
     system.ok("unmask c");
-    system.ok("set-default other.target");
+    system.ok("set-default graphical.target");
+    assert_eq!(system.ok("get-default"), "graphical.target\n");
 }
 
 #[test]
@@ -865,8 +869,9 @@ fn questions_that_make_no_sense() {
     let system = System::start(&[("a.service", SLEEP)]);
     let ask = |text: &[u8]| {
         let mut stream = UnixStream::connect(system.path("run/control.sock")).unwrap();
-        stream.write_all(text).unwrap();
-        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        // One that sends too much is cut off while it does.
+        let _ = stream.write_all(text);
+        let _ = stream.shutdown(std::net::Shutdown::Write);
         let mut answer = String::new();
         let _ = stream.read_to_string(&mut answer);
         answer

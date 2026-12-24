@@ -1,0 +1,17 @@
+[Unit]
+Description=Console login on %I
+BindsTo=dev-%i.device
+After=dev-%i.device
+Before=getty.target
+IgnoreOnIsolate=yes
+
+[Service]
+# It opens the terminal itself, and makes it the terminal of its shell.
+ExecStart=/usr/bin/console-login /dev/%I
+Type=idle
+Environment=TERM=vt220
+StandardOutput=journal
+Restart=always
+RestartSec=0
+KillMode=control-group
+SendSIGHUP=yes

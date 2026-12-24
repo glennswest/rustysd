@@ -1,0 +1,14 @@
+[Unit]
+Description=Network from the cloud-init seed
+Wants=network.target
+Before=network-pre.target network.target network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/tinycloudinit --network
+# 3: there is no network configuration.
+SuccessExitStatus=3
+
+[Install]
+WantedBy=network-online.target

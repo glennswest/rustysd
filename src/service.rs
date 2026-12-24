@@ -264,6 +264,11 @@ impl Manager {
         let invocation = sys::random_id();
         let base = self.options.base.clone();
         let directory = self.options.runtime.join("notify");
+        // If rustysd dies, the next one finds the processes by this.
+        let mark = self.options.runtime.join("invocations");
+        std::fs::create_dir_all(&mark)
+            .and_then(|()| std::fs::write(mark.join(&invocation), name))
+            .map_err(|error| format!("Failed to write to {}: {error}", mark.display()))?;
         let groups = self.groups.clone();
         let unit = self.units.get_mut(name).ok_or("the unit is gone")?;
         let service = &mut unit.service;
@@ -934,9 +939,9 @@ impl Manager {
             exec::remove_runtime_directories(&unit.config.exec, &self.options.base);
         }
         self.groups.remove(&service.group);
-        if service.notify.is_some() {
-            let path = self.options.runtime.join("notify").join(&service.invocation);
-            // It has a name of its own, so a leftover is in nobody's way.
+        for directory in ["notify", "invocations"] {
+            let path = self.options.runtime.join(directory).join(&service.invocation);
+            // There may be none, and a leftover is in nobody's way.
             let _ = std::fs::remove_file(path);
         }
         let delay = match unit.config.service.restart_delay {

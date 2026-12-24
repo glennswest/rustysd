@@ -322,8 +322,13 @@ impl Server {
     /// End what an earlier rustysd has started: its units start again.
     fn clear_leftovers(&mut self) {
         let mut count = self.manager.groups.clear();
-        let directory = self.manager.options.runtime.join("notify");
-        for entry in fs::read_dir(&directory).into_iter().flatten().flatten() {
+        let runtime = self.manager.options.runtime.clone();
+        let entries = ["notify", "invocations"]
+            .into_iter()
+            .filter_map(|name| fs::read_dir(runtime.join(name)).ok())
+            .flatten()
+            .flatten();
+        for entry in entries {
             let id = entry.file_name().to_string_lossy().into_owned();
             if !self.manager.groups.exists() && id.len() == 32 {
                 for pid in cgroup::search(&[], &id) {
@@ -760,9 +765,9 @@ impl Server {
         let Some(client) = self.clients.get_mut(index) else {
             return;
         };
+        client.done = false;
         match answer {
             Ok((reply, jobs)) => {
-                client.done = false;
                 if jobs.is_empty() {
                     client.answer(&reply);
                 } else {
