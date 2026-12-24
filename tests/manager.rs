@@ -1032,6 +1032,18 @@ fn a_reload_runs_its_command() {
     assert_eq!(system.systemctl("is-active c").out, "inactive\n");
 }
 
+/// A signal that comes before the program of the service has started is not lost.
+#[test]
+fn a_stop_right_after_the_start_is_quick() {
+    let unit = format!("[Unit]\nStartLimitIntervalSec=0\n{SLEEP}");
+    let system = System::start(&[("a.service", &unit)]);
+    for _ in 0..200 {
+        system.ok("start a");
+        system.ok("stop a");
+        assert_eq!(system.property("a.service", "Result"), "success");
+    }
+}
+
 #[test]
 fn a_crash_of_rustysd_is_survived() {
     let mut system = System::start(&[

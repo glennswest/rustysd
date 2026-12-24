@@ -48,7 +48,7 @@ fn step<T>(code: i32, result: io::Result<T>) -> Result<T, Failure> {
 /// the reason why the program was not started.
 pub fn spawn(plan: &Plan) -> io::Result<(i32, OwnedFd)> {
     let (reader, writer) = sys::pipe()?;
-    match sys::cvt(unsafe { libc::fork() })? {
+    match sys::fork()? {
         0 => {
             // Descriptors up to `above` are given out, so the report is not among them.
             let above = first_free(plan);

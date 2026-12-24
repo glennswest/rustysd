@@ -32,15 +32,26 @@ See [docs/design.md](docs/design.md).
 
 ## Work plan
 
-In progress #1 (P1, owner 2026-12-23), on `wip/1-service-manager` until it passes:
+#1 (P1, owner 2026-12-23), all in 0.2.0:
 
 - [x] Audit of the code we forked ([docs/audit.md](docs/audit.md)). Its faults are in
       the design, so the engine is replaced; the names, licence and history stay.
-- [ ] 1. Hardening: parser, every option tested, fuzz test, no panics, static musl builds.
-- [ ] 2. Socket activation and `sd_notify`, proven with Fedora's own sshd units.
-- [ ] 3. Timers.
-- [ ] 4. Logging and `journalctl`.
-- [ ] 5. `systemctl`.
-- [ ] 6. Boot status on a socket (stormcos-lite#43).
-- [ ] Boot test in QEMU: logins, network, cloud-init, SSH by socket activation, stormdnf.
-- [ ] One build and one test round; then merge to `master`.
+- [x] 1. Hardening: parser, every option tested, damaged input, no panics, static musl builds.
+- [x] 2. Socket activation and `sd_notify`, proven with Fedora's own sshd units.
+- [x] 3. Timers.
+- [x] 4. Logging and `journalctl`.
+- [x] 5. `systemctl`.
+- [x] 6. Boot status on a socket and in a file (stormcos-lite#43).
+- [x] Boot test in QEMU: login, network, cloud-init, SSH by socket activation, stormdnf.
+- [ ] The boot of a real Lite image: stormcos-lite#44 adopts rustysd.
+
+## Lessons
+
+- A Rust `Command` hands on the signal mask of its parent. A PID 1 that waits for blocked
+  signals starts rustysd with `SIGCHLD` blocked; rustysd clears the mask itself.
+- musl's `SIGRTMIN` is 35, everybody else's is 34. Use `sys::RTMIN`.
+- Between `fork` and `reset_signals` a child has our handlers. Fork with `sys::fork`,
+  which blocks signals, or a stop is lost there.
+- `/proc/PID/environ` is empty for a moment in `execve` and at the end of a process.
+- The tests run as an ordinary user. What needs root is checked in `test/boot/`.
+- A build job has umask 077: scripts that make a root or an archive set their own.

@@ -333,6 +333,23 @@ pub fn take_signals(reader: &OwnedFd) -> u32 {
     PENDING.swap(0, Ordering::SeqCst)
 }
 
+/// Fork with all signals blocked. The child has our handlers until `reset_signals`,
+/// and a signal that came before that would be lost to it: a stop right after the
+/// start would wait for its timeout. Blocked, the signal waits for the reset.
+pub fn fork() -> io::Result<i32> {
+    unsafe {
+        let mut all: libc::sigset_t = std::mem::zeroed();
+        let mut before: libc::sigset_t = std::mem::zeroed();
+        libc::sigfillset(&mut all);
+        cvt(libc::sigprocmask(libc::SIG_SETMASK, &all, &mut before))?;
+        let pid = cvt(libc::fork());
+        if !matches!(pid, Ok(0)) {
+            libc::sigprocmask(libc::SIG_SETMASK, &before, std::ptr::null_mut());
+        }
+        pid
+    }
+}
+
 /// Give a new process the default action for every signal, and an empty mask.
 pub fn reset_signals() {
     unsafe {
