@@ -823,6 +823,8 @@ fn the_boot_is_reported() {
 fn relations_between_running_units() {
     let system = System::start(&[
         ("a.service", SLEEP),
+        ("slow.service", "[Service]\nExecStart=/bin/sleep 1000\nExecStop=/bin/sh -c 'sleep 0.3; echo gone > @BASE@/slow'\n"),
+        ("next.service", "[Unit]\nConflicts=slow.service\n[Service]\nType=oneshot\nExecStart=/bin/cat @BASE@/slow\n"),
         (
             "bound.service",
             "[Unit]\nBindsTo=a.service\nAfter=a.service\n[Service]\nExecStart=/bin/sleep 1000\n",
@@ -845,6 +847,8 @@ fn relations_between_running_units() {
             "[Unit]\nIgnoreOnIsolate=yes\n[Service]\nExecStart=/bin/sleep 1000\n",
         ),
     ]);
+    system.ok("start slow");
+    system.ok("start next");
     system.ok("start bound part");
     let pid = system.property("part.service", "MainPID");
     system.ok("restart a");

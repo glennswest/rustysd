@@ -772,7 +772,19 @@ impl Manager {
         a != b
             && !first.not_after.contains(b)
             && (!first.kind.stops() && self.is_after(a, b)
-                || second.kind.stops() && self.is_after(b, a))
+                || second.kind.stops() && self.is_after(b, a)
+                || first.kind == JobKind::Start
+                    && second.kind == JobKind::Stop
+                    && self.is_conflict(a, b))
+    }
+
+    /// A unit starts when what it conflicts with has let go, of a port for example.
+    fn is_conflict(&self, a: &str, b: &str) -> bool {
+        let names = |a: &str, b: &str| {
+            let unit = self.units.get(a);
+            unit.is_some_and(|unit| self.has(&unit.config.conflicts, b))
+        };
+        names(a, b) || names(b, a)
     }
 
     /// Jobs that wait for each other would wait forever: take one order away.

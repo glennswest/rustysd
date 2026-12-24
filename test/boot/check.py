@@ -89,7 +89,7 @@ class Machine:
         line = f"echo '{begin}'; {command}\necho \"{end}$?\"\n"
         self.connection.sendall(line.encode())
         found = self.read_until(rf"{begin}\n(.*?){end}(\d+)\n", seconds)
-        return int(found[2]), found[1]
+        return int(found[2]), re.sub("\x1b\\[[0-9;]*m", "", found[1])
 
     def ssh(self, command):
         return subprocess.run(

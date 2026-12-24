@@ -116,6 +116,8 @@ These have nothing to say to rustysd and are not logged:
 - `AccuracySec` is read, and timers elapse at their exact time all the same.
 - An ordering cycle does not remove a unit from the start. One order of the cycle is not
   waited for, and the log names it.
+- A unit that is started waits until the units that it conflicts with have stopped. With
+  systemd `Conflicts=` has no order, so `sshd.socket` can find its port still taken.
 - There are no presets. The column of `systemctl list-unit-files` is `-`.
 - Without control groups (cgroup v2) the processes of a unit are found by their parents
   and by `INVOCATION_ID` in their environment. Settings of resources are not applied then.
