@@ -409,7 +409,10 @@ impl Manager {
             let Some(unit) = self.units.get(&name) else {
                 continue;
             };
-            let idle = unit.active == Active::Inactive && !self.jobs.contains_key(&name);
+            // A timer counts from the last run of its unit, so that is kept.
+            let idle = unit.active == Active::Inactive
+                && !self.jobs.contains_key(&name)
+                && self.triggered_by(&name).is_empty();
             if idle {
                 self.units.remove(&name);
                 continue;
@@ -956,6 +959,10 @@ impl Manager {
                     self.finish_job(&other, JobResult::Dependency);
                 }
             }
+        }
+        // A connection whose service never ran has no change of state to end it.
+        if result != JobResult::Done && self.units.get(name).is_some_and(|u| u.active.is_down()) {
+            self.connection_ended(name);
         }
     }
 
