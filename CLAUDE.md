@@ -50,6 +50,9 @@ See [docs/design.md](docs/design.md).
 
 Left on Lite, not ours: SSH by socket activation (stormshell-admin#69, stormcos-lite#44).
 
+- [ ] #10: a restarted rustysd ends what the earlier one left and waits for it, also without
+      `/proc/PID/environ`. In master; open until the run on StormKernel (stormcos-lite#44) passes.
+
 Next, each when it is handed over (all absent now):
 
 - [ ] #2: sandboxing. #3: `.path` units.
@@ -60,6 +63,9 @@ Next, each when it is handed over (all absent now):
 
 ## Lessons
 
+- StormKernel has no `/proc/PID/environ` (at e67ca85f), so `INVOCATION_ID` finds nothing there.
+- A killed process loses its memory, and so its `environ`, before it closes its files.
+  Wait for the PID, not for a search that comes back empty.
 - `gh` without `-R glennswest/rustysd` asks the upstream repository here.
 - Read an issue's comments again before saying that it is done: they grow while you work.
 - A Rust `Command` hands on the signal mask of its parent. A PID 1 that waits for blocked

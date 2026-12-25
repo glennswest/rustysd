@@ -218,6 +218,65 @@ fn stat(pid: i32) -> Option<(char, i32, i32)> {
     Some((state, parent, fields.next()?.parse().ok()?))
 }
 
+/// When a process began, in ticks since the boot. With the PID it names one process.
+fn start_time(pid: i32) -> Option<u64> {
+    let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = text.rsplit_once(')')?;
+    rest.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// The line about a process that the next rustysd reads, if this one dies.
+pub fn record(pid: i32) -> String {
+    format!("{pid} {}\n", start_time(pid).unwrap_or(0))
+}
+
+/// The processes of such lines, without those whose PID another one has now. One that
+/// has ended stays: its session can have processes.
+fn recorded(text: &str) -> Vec<i32> {
+    let known = |line: &str| {
+        let (pid, start) = line.split_once(' ')?;
+        let (pid, start) = (pid.parse::<i32>().ok()?, start.parse::<u64>().ok()?);
+        (pid > 1 && start_time(pid).is_none_or(|now| now == start)).then_some(pid)
+    };
+    text.lines().filter_map(known).collect()
+}
+
+/// Whether nothing of a process holds a file any more. Its memory goes first and its
+/// files after that, and the first thread can be a zombie while others still end.
+fn is_gone(pid: i32) -> bool {
+    let threads = || fs::read_dir(format!("/proc/{pid}/task")).map_or(0, Iterator::count);
+    !is_alive(pid) && threads() < 2
+}
+
+/// Without control groups: kill what an earlier rustysd left, and wait for its end, as
+/// sockets are free only then. `marks` are the invocations with the lines of `record`.
+/// The answer is how many there were, and how many are still there.
+pub fn end_recorded(marks: &[(String, String)]) -> (usize, usize) {
+    let marks: Vec<_> = marks
+        .iter()
+        .map(|(id, text)| (id, recorded(text)))
+        .collect();
+    let mut killed = BTreeSet::new();
+    for _ in 0..50 {
+        let mut found = BTreeSet::new();
+        for (id, roots) in &marks {
+            found.extend(search(roots, id));
+        }
+        for pid in &found {
+            // It may have ended by itself.
+            let _ = sys::kill(*pid, libc::SIGKILL);
+        }
+        killed.extend(&found);
+        while sys::reap().is_some() {}
+        if found.is_empty() && killed.iter().all(|pid| is_gone(*pid)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let left = killed.iter().filter(|pid| !is_gone(**pid)).count();
+    (killed.len(), left)
+}
+
 pub fn is_alive(pid: i32) -> bool {
     stat(pid).is_some_and(|(state, ..)| state != 'Z' && state != 'X')
 }
@@ -354,6 +413,24 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(!is_alive(pid));
+    }
+
+    #[test]
+    fn a_recorded_process_is_not_another_with_its_pid() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("100")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let line = record(pid);
+        assert_eq!(recorded(&format!("a.service\n{line}")), [pid]);
+        assert!(recorded(&format!("{pid} 1\n")).is_empty());
+        assert!(recorded("1 0\n-5 0\nx y\n7\n").is_empty());
+        assert!(!is_gone(pid));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(is_gone(pid));
+        assert_eq!(recorded(&line), [pid]);
     }
 
     #[test]

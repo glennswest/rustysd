@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-25
+- **fix:** Without control groups, a rustysd that is started again finds the services of the old one without `/proc/PID/environ` too, which StormKernel does not have, and waits for their end. Their sockets were still taken (#10).
+
 ### 2026-12-23
 - **feat:** A new engine: one thread around `poll(2)`, without locks and without panics. A bad unit file costs only itself ([docs/audit.md](docs/audit.md) has what was wrong with the old one) (#1).
 - **feat:** Every common setting of services, sockets, timers and targets, with templates, specifiers, drop-ins, conditions and the links of `systemctl enable` ([docs/options.md](docs/options.md)) (#1).
