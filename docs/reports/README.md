@@ -5,5 +5,6 @@ One row per stormkernel epic snapshot (stormcentral#2035): this repository's cod
 | Snapshot | Day | Rust code | Test functions | Agent hours | Lines per hour | Window (since the last snapshot) |
 |---|---|---|---|---|---|---|
 | [2026-12-24](https://github.com/glennswest/stormkernel/blob/HEAD/docs/reports/stormkernel-size-report-2026-12-24.pdf) | Thursday | 14,524 | 126 | 196.4 | 74 | 22 commits, +7925 net / 19,161 added lines in 3.4 h (2,331 net, 5,636 added per hour); claude claude-opus-5-6 medium |
+| [2026-12-25](https://github.com/glennswest/stormkernel/blob/HEAD/docs/reports/stormkernel-size-report-2026-12-25.pdf) | Friday | 14,524 | 126 | 198.9 | 73 | 7 commits, +152 net / 169 added lines in 2.5 h (61 net, 68 added per hour); claude claude-opus-5-6 medium |
 
 Copyright © 2026-2027 Glenn S West - All Rights Reserved
