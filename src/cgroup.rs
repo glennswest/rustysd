@@ -252,7 +252,10 @@ fn is_gone(pid: i32) -> bool {
 /// sockets are free only then. `marks` are the invocations with the lines of `record`.
 /// The answer is how many there were, and how many are still there.
 pub fn end_recorded(marks: &[(String, String)]) -> (usize, usize) {
-    let marks: Vec<_> = marks.iter().map(|(id, text)| (id, recorded(text))).collect();
+    let marks: Vec<_> = marks
+        .iter()
+        .map(|(id, text)| (id, recorded(text)))
+        .collect();
     let mut killed = BTreeSet::new();
     for _ in 0..50 {
         let mut found = BTreeSet::new();

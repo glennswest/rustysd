@@ -1092,7 +1092,12 @@ fn a_socket_is_free_after_a_crash_of_rustysd() {
     for round in 1..=3 {
         let client = std::net::TcpStream::connect(address).unwrap();
         system.wait("the service has the socket", || {
-            (system.log("-u s.service").matches("holds 268435456").count() == round).then_some(())
+            (system
+                .log("-u s.service")
+                .matches("holds 268435456")
+                .count()
+                == round)
+                .then_some(())
         });
         let old: i32 = system.property("s.service", "MainPID").parse().unwrap();
         drop(client);
