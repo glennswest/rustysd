@@ -278,6 +278,13 @@ fn helper() {
             let (mut stream, _) = listener.accept().unwrap();
             stream.write_all(b"served\n").unwrap();
         }
+        "holds" => {
+            // The memory of a process goes before its files: with much of it, the socket
+            // stays open for a while after a SIGKILL.
+            let memory = std::hint::black_box(vec![1u8; 256 << 20]);
+            println!("holds {}", memory.len());
+            forever();
+        }
         "syslog" => {
             let socket = UnixDatagram::unbound().unwrap();
             let text = "<35>Dec 23 17:39:21 tester[77]: from syslog";
@@ -1068,6 +1075,36 @@ fn a_crash_of_rustysd_is_survived() {
         .output()
         .unwrap();
     assert_eq!(second.status.code(), Some(1));
+}
+
+#[test]
+fn a_socket_is_free_after_a_crash_of_rustysd() {
+    // As on a kernel without /proc/PID/environ: nothing there names the invocation.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    let socket = format!("[Socket]\nListenStream={address}\n");
+    let mut system = System::start(&[
+        ("test.target", "[Unit]\nWants=s.socket\n"),
+        ("s.socket", &socket),
+        ("s.service", "[Service]\nExecStart=@SELF@\nEnvironment=HELPER=holds\nUnsetEnvironment=INVOCATION_ID\n"),
+    ]);
+    for round in 1..=3 {
+        let client = std::net::TcpStream::connect(address).unwrap();
+        system.wait("the service has the socket", || {
+            (system.log("-u s.service").matches("holds 268435456").count() == round).then_some(())
+        });
+        let old: i32 = system.property("s.service", "MainPID").parse().unwrap();
+        drop(client);
+        let mut child = system.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(rustysd::cgroup::is_alive(old));
+        system.run();
+        assert!(!rustysd::cgroup::is_alive(old));
+        assert_eq!(system.property("s.socket", "ActiveState"), "active");
+        assert!(!system.log("").contains("Failed to listen"));
+    }
 }
 
 #[test]

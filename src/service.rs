@@ -12,6 +12,7 @@ use crate::sys::{self, Exit};
 use crate::words::Environment;
 use crate::{names, syslog, timespan};
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixDatagram;
@@ -270,7 +271,7 @@ impl Manager {
         // If rustysd dies, the next one finds the processes by this.
         let mark = self.options.runtime.join("invocations");
         std::fs::create_dir_all(&mark)
-            .and_then(|()| std::fs::write(mark.join(&invocation), name))
+            .and_then(|()| std::fs::write(mark.join(&invocation), format!("{name}\n")))
             .map_err(|error| format!("Failed to write to {}: {error}", mark.display()))?;
         let groups = self.groups.clone();
         let unit = self.units.get_mut(name).ok_or("the unit is gone")?;
@@ -539,6 +540,7 @@ impl Manager {
             report: Some(report),
         };
         self.processes.insert(pid, process);
+        self.record(name, pid);
         if let Some(service) = self.state_of(name) {
             if is_main {
                 service.main = Some(pid);
@@ -805,8 +807,25 @@ impl Manager {
             service.main_start = clock::realtime();
             service.main_is_foreign = main.is_some_and(|pid| !Manager::is_child(pid));
         }
+        if let Some(pid) = main {
+            self.record(name, pid);
+        }
         self.enter(name, Phase::StartPost);
         self.go_on(name);
+    }
+
+    /// Note a process of the unit for the next rustysd, if this one dies. Not every
+    /// kernel shows the environment of a process, so the invocation alone is not enough.
+    fn record(&self, name: &str, pid: i32) {
+        let Some(unit) = self.units.get(name) else {
+            return;
+        };
+        let directory = self.options.runtime.join("invocations");
+        // Without the line the service runs all the same.
+        let _ = std::fs::OpenOptions::new()
+            .append(true)
+            .open(directory.join(&unit.service.invocation))
+            .and_then(|mut file| file.write_all(cgroup::record(pid).as_bytes()));
     }
 
     // --- stop --------------------------------------------------------------------

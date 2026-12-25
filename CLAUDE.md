@@ -60,6 +60,9 @@ Next, each when it is handed over (all absent now):
 
 ## Lessons
 
+- StormKernel has no `/proc/PID/environ` (at e67ca85f), so `INVOCATION_ID` finds nothing there.
+- A killed process loses its memory, and so its `environ`, before it closes its files.
+  Wait for the PID, not for a search that comes back empty.
 - `gh` without `-R glennswest/rustysd` asks the upstream repository here.
 - Read an issue's comments again before saying that it is done: they grow while you work.
 - A Rust `Command` hands on the signal mask of its parent. A PID 1 that waits for blocked

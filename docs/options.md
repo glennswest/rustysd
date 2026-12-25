@@ -119,7 +119,9 @@ These have nothing to say to rustysd and are not logged:
 - A unit that is started waits until the units that it conflicts with have stopped. With
   systemd `Conflicts=` has no order, so `sshd.socket` can find its port still taken.
 - There are no presets. The column of `systemctl list-unit-files` is `-`.
-- Without control groups (cgroup v2) the processes of a unit are found by their parents
-  and by `INVOCATION_ID` in their environment. Settings of resources are not applied then.
+- Without control groups (cgroup v2) the processes of a unit are found by their parents,
+  their session and `INVOCATION_ID` in their environment. A daemon that makes a session of
+  its own is lost after a crash of rustysd if the kernel has no `/proc/PID/environ` and the
+  unit no `PIDFile=`. Settings of resources are not applied then.
 - `/run/systemd/system` is not made. Programs take that directory as the sign that systemd
   runs, and then talk to its D-Bus interface, which is not there.

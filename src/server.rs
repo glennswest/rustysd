@@ -325,15 +325,23 @@ impl Server {
             .filter_map(|name| fs::read_dir(runtime.join(name)).ok())
             .flatten()
             .flatten();
+        let mut marks = Vec::new();
         for entry in entries {
             let id = entry.file_name().to_string_lossy().into_owned();
             if !self.manager.groups.exists() && id.len() == 32 {
-                for pid in cgroup::search(&[], &id) {
-                    count += usize::from(sys::kill(pid, libc::SIGKILL).is_ok());
+                // In `notify` there are sockets, which cannot be read.
+                if let Ok(text) = fs::read_to_string(entry.path()) {
+                    marks.push((id, text));
                 }
             }
             // Names are never used again, so one that stays is in nobody's way.
             let _ = fs::remove_file(entry.path());
+        }
+        let (ended, left) = cgroup::end_recorded(&marks);
+        count += ended;
+        if left > 0 {
+            let text = format!("{left} processes of an earlier rustysd do not end.");
+            self.manager.log("", syslog::WARNING, &text);
         }
         if count > 0 {
             let text = format!("Ended {count} processes that an earlier rustysd had left.");

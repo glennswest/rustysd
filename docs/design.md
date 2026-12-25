@@ -63,12 +63,14 @@ the log names it. systemd removes a unit instead, which at a boot can be the log
 ## Processes
 
 With cgroup v2 at `/sys/fs/cgroup`, each unit has a group, as with systemd, and a stop
-ends all that is in it. Without it, the processes of a unit are its children and those
-that have its `INVOCATION_ID`. The failure of a start is reported over a pipe with the
+ends all that is in it. Without it, the processes of a unit are its children, their
+sessions, and those that have its `INVOCATION_ID`. `/run/rustysd/invocations` has the PID
+and the start time of each, so a rustysd that is started after a crash ends what the old one
+left, and waits up to 1 s until it is gone and its sockets are free. The failure of a start is reported over a pipe with the
 step and the error, and the exit status is systemd's (203 for `EXEC`).
 
 StormKernel lacks some of Linux. rustysd does not need `signalfd`, `timerfd`, `epoll`,
-`pidfd` or `inotify`, listens on IPv4 where there is no IPv6, and says in the log what is
+`pidfd`, `inotify` or `/proc/PID/environ`, listens on IPv4 where there is no IPv6, and says in the log what is
 not there.
 
 ## The log
