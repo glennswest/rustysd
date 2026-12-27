@@ -306,6 +306,45 @@ pub fn command_name(pid: i32) -> String {
         .to_string()
 }
 
+/// What the kernel knows of a process, as the fields that journald has for it. None if
+/// the process is gone.
+pub fn fields(pid: i32) -> Option<Vec<Vec<u8>>> {
+    use crate::journal::field;
+    let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let word = |name: &str| {
+        let line = status.lines().find_map(|line| line.strip_prefix(name))?;
+        line.split_whitespace().next()
+    };
+    let mut found = Vec::new();
+    for (name, key) in [("_UID", "Uid:"), ("_GID", "Gid:")] {
+        found.extend(word(key).map(|value| field(name, value)));
+    }
+    if let Some(set) = word("CapEff:") {
+        let set = set.trim_start_matches('0');
+        found.push(field("_CAP_EFFECTIVE", if set.is_empty() { "0" } else { set }));
+    }
+    let name = command_name(pid);
+    if !name.is_empty() {
+        found.push(field("_COMM", name));
+    }
+    if let Ok(path) = fs::read_link(format!("/proc/{pid}/exe")) {
+        let path = path.to_string_lossy().into_owned();
+        found.push(field("_EXE", path));
+        // As long as systemd has it at most.
+        let line: String = command_line(pid).chars().take(4096).collect();
+        found.push(field("_CMDLINE", line));
+    }
+    let groups = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+    if let Some(path) = groups.lines().find_map(|line| line.strip_prefix("0::")) {
+        found.push(field("_SYSTEMD_CGROUP", path));
+        let mut slices = path.split('/').filter(|part| part.ends_with(".slice"));
+        if let Some(slice) = slices.next_back() {
+            found.push(field("_SYSTEMD_SLICE", slice));
+        }
+    }
+    Some(found)
+}
+
 /// Without control groups: the processes that come from `roots`, share their
 /// session, or have the invocation in their environment.
 pub fn search(roots: &[i32], invocation: &str) -> BTreeSet<i32> {
@@ -410,9 +449,15 @@ mod tests {
         assert_eq!(command_line(pid), "sleep 60");
         assert_eq!(command_name(pid), "sleep");
         assert!(is_alive(pid));
+        let fields = fields(pid).unwrap();
+        for wanted in ["_COMM=sleep".to_string(), "_CMDLINE=sleep 60".to_string()] {
+            assert!(fields.contains(&wanted.into_bytes()));
+        }
+        assert!(fields.iter().any(|field| field.starts_with(b"_UID=")));
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(!is_alive(pid));
+        assert_eq!(super::fields(pid), None);
     }
 
     #[test]

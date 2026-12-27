@@ -435,6 +435,19 @@ pub fn peer(fd: RawFd) -> io::Result<(i32, u32)> {
 /// One datagram and the PID of its sender (0 if the kernel does not say). A
 /// descriptor that came with it is closed: a sender may wait for that (`BARRIER=1`).
 pub fn receive(fd: RawFd, buffer: &mut [u8]) -> io::Result<(usize, i32)> {
+    receive_with(fd, buffer).map(|found| (found.count, found.pid))
+}
+
+pub struct Received {
+    pub count: usize,
+    /// 0 if the kernel does not say.
+    pub pid: i32,
+    pub user: u32,
+    pub group: u32,
+    pub descriptors: Vec<OwnedFd>,
+}
+
+pub fn receive_with(fd: RawFd, buffer: &mut [u8]) -> io::Result<Received> {
     let mut control = [0u64; 128];
     let mut part = libc::iovec {
         iov_base: buffer.as_mut_ptr().cast(),
@@ -452,24 +465,110 @@ pub fn receive(fd: RawFd, buffer: &mut [u8]) -> io::Result<(usize, i32)> {
             libc::MSG_DONTWAIT | libc::MSG_CMSG_CLOEXEC,
         );
         let count = usize::try_from(count).map_err(|_| io::Error::last_os_error())?;
-        let mut pid = 0;
+        let mut found = Received {
+            count,
+            pid: 0,
+            user: u32::MAX,
+            group: u32::MAX,
+            descriptors: Vec::new(),
+        };
         let mut header = libc::CMSG_FIRSTHDR(&message);
         while !header.is_null() {
             let (level, kind) = ((*header).cmsg_level, (*header).cmsg_type);
             let data = libc::CMSG_DATA(header);
             if level == libc::SOL_SOCKET && kind == libc::SCM_CREDENTIALS {
-                pid = std::ptr::read_unaligned(data.cast::<libc::ucred>()).pid;
+                let who = std::ptr::read_unaligned(data.cast::<libc::ucred>());
+                (found.pid, found.user, found.group) = (who.pid, who.uid, who.gid);
             } else if level == libc::SOL_SOCKET && kind == libc::SCM_RIGHTS {
                 let length =
                     ((*header).cmsg_len as usize).saturating_sub(data as usize - header as usize);
                 for index in 0..length / std::mem::size_of::<RawFd>() {
-                    libc::close(std::ptr::read_unaligned(data.cast::<RawFd>().add(index)));
+                    let given = std::ptr::read_unaligned(data.cast::<RawFd>().add(index));
+                    found.descriptors.push(OwnedFd::from_raw_fd(given));
                 }
             }
             header = libc::CMSG_NXTHDR(&message, header);
         }
-        Ok((count, pid))
+        Ok(found)
     }
+}
+
+/// The size of the next datagram, which stays where it is.
+pub fn next_size(fd: RawFd) -> io::Result<usize> {
+    let flags = libc::MSG_PEEK | libc::MSG_TRUNC | libc::MSG_DONTWAIT;
+    let size = unsafe { libc::recv(fd, std::ptr::null_mut(), 0, flags) };
+    usize::try_from(size).map_err(|_| io::Error::last_os_error())
+}
+
+/// What is in a file that somebody gave us, if it is in memory (`memfd`, `/dev/shm`)
+/// and not larger than `most`. Any other file could hold us up for as long as its
+/// owner likes.
+pub fn read_from_memory(file: OwnedFd, most: u64) -> io::Result<Vec<u8>> {
+    const TMPFS: i64 = 0x0102_1994;
+    let refuse = |text: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, text));
+    let file = std::fs::File::from(file);
+    let meta = file.metadata()?;
+    let system = unsafe {
+        let mut system: libc::statfs = std::mem::zeroed();
+        cvt(libc::fstatfs(file.as_raw_fd(), &mut system))?;
+        system.f_type as i64
+    };
+    if !meta.is_file() || system != TMPFS {
+        return refuse("not a file in memory");
+    }
+    if meta.len() > most {
+        return refuse("too large");
+    }
+    let mut bytes = vec![0; meta.len() as usize];
+    std::os::unix::fs::FileExt::read_exact_at(&file, &mut bytes, 0)?;
+    Ok(bytes)
+}
+
+/// The size of the file system that a file is in, and what is free of it for users.
+/// None if it does not say, as ramfs.
+pub fn disk_space(fd: RawFd) -> Option<(u64, u64)> {
+    unsafe {
+        let mut system: libc::statvfs = std::mem::zeroed();
+        cvt(libc::fstatvfs(fd, &mut system)).ok()?;
+        if system.f_blocks == 0 {
+            return None;
+        }
+        let unit = system.f_frsize as u64;
+        Some((
+            unit.saturating_mul(system.f_blocks as u64),
+            unit.saturating_mul(system.f_bavail as u64),
+        ))
+    }
+}
+
+/// Have a file reach from its size `from` to `to`, with room for it on the disk.
+pub fn allocate(fd: RawFd, from: u64, to: u64) -> io::Result<()> {
+    let length = to.saturating_sub(from);
+    match cvt(unsafe { libc::fallocate(fd, 0, from as libc::off_t, length as libc::off_t) }) {
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL)
+            ) =>
+        {
+            // This file system finds the room when it is written.
+            cvt(unsafe { libc::ftruncate(fd, to as libc::off_t) })?;
+            Ok(())
+        }
+        other => other.map(|_| ()),
+    }
+}
+
+/// Write a file to the disk, from a process of its own: that can take long. The
+/// process is one that nobody knows when it is reaped.
+pub fn sync_in_child(fd: RawFd) -> io::Result<()> {
+    if fork()? == 0 {
+        unsafe {
+            libc::fdatasync(fd);
+            libc::_exit(0);
+        }
+    }
+    Ok(())
 }
 
 /// 32 hexadecimal digits, as `INVOCATION_ID` and the boot ID have.

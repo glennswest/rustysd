@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### 2026-12-26
+- **feat:** The log is systemd's journal, in `/var/log/journal` or `/run/log/journal`: Fedora's `journalctl` reads our files, and ours reads Fedora's ([docs/journal.md](docs/journal.md)) (#4).
+- **feat:** `sd_journal_send` and `sd_journal_print`: the native protocol at `/run/systemd/journal/socket`, with the fields that a program sends (#4).
+- **feat:** `journald.conf` with its drop-ins: places, limits, rotation, rate limit, levels and forwarding (#4).
+- **feat:** The log goes to a log server by RFC 5424 with `X-SyslogServer=` or `stormpump.syslog=`, the boot from its first line. Without them nothing leaves the machine (#4).
+- **feat:** `journalctl`: `-o verbose` and `export`, `--vacuum-size`, `--vacuum-files`, `--vacuum-time`, `--rotate`, `--flush`, `--sync`, `-D`, `--file`, `-m`, `-F`, cursors, and every field as `FIELD=VALUE` (#4).
+- **breaking:** The lines of JSON in `/var/log/rustysd` are not read any more, and not removed. The log is kept over a reboot only if `/var/log/journal` is there, as on Fedora (#4).
+
 ### 2026-12-25
 - **fix:** Without control groups, a rustysd that is started again finds the services of the old one without `/proc/PID/environ` too, which StormKernel does not have, and waits for their end. Their sockets were still taken (#10).
 

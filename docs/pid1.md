@@ -60,7 +60,9 @@ If rustysd has no `SIGTERM` after 5 s, `systemctl` says that PID 1 did nothing;
 | `/etc/systemd/system`, `/run/systemd/system`, `/usr/local/lib/systemd/system`, `/usr/lib/systemd/system` | unit files, the first wins |
 | `/run/rustysd` | its sockets |
 | `/run/boot-status`, `/run/boot-status.sock` | the progress of the boot |
-| `/var/log/rustysd` | the log |
+| `/var/log/journal`, `/run/log/journal` | the log. It is kept over a reboot only if the first is there ([journal.md](journal.md)) |
+| `/etc/machine-id` | names the directory of the log; without it each boot has its own |
+| `/dev/log`, `/run/systemd/journal/socket` | messages of programs |
 | `/var/lib/systemd/timers` | the last runs of `Persistent` timers |
 
 `/run/systemd/system` is read if it is there, and rustysd does not make it

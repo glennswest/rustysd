@@ -3,7 +3,7 @@
 use crate::boot_status::BootStatus;
 use crate::config::{LoadState, UnitConfig};
 use crate::control::{self, Reply, Request};
-use crate::journal::{self, Record};
+use crate::journal::{self, native, Record};
 use crate::manager::{Active, Manager, Options, Refusal};
 use crate::unitfile::Paths;
 use crate::{cgroup, clock, kmsg, names, sys, syslog};
@@ -26,11 +26,15 @@ The service manager: reads systemd unit files and runs what they say.
   --check=NAME          Print what is wrong with a unit, and end; may be repeated
   --unit-path=DIR       Look for units here only; may be repeated
   --runtime-dir=DIR     Sockets of rustysd (default: /run/rustysd)
-  --log-dir=DIR         The log (default: /var/log/rustysd)
+  --log-dir=DIR         The log. It is made if it is not there (default:
+                        /var/log/journal, and /run/log/journal without that)
   --stamp-dir=DIR       Last runs of timers (default: /var/lib/systemd/timers)
-  --directory-base=DIR  StateDirectory= and the others are below it (default: /)
+  --directory-base=DIR  StateDirectory= and the others, and journald.conf, are below it
+                        (default: /)
   --status-socket=PATH  Progress of the boot (default: /run/boot-status.sock), or none
   --syslog-socket=PATH  Messages of programs (default: /dev/log), or none
+  --journal-socket=PATH Messages with fields (default: /run/systemd/journal/socket),
+                        or none
   --forward=LEVEL       Copy messages this bad to the kernel's log (default: warning),
                         or none
   --no-kernel-log       Do not read the kernel's log
@@ -74,13 +78,15 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut options = Options {
         paths: Paths::system(Path::new("/")),
         runtime,
-        logs: PathBuf::from("/var/log/rustysd"),
-        early_logs: PathBuf::from("/run/log/rustysd"),
+        logs: PathBuf::from("/var/log/journal"),
+        early_logs: PathBuf::from("/run/log/journal"),
+        make_logs: false,
         stamps: PathBuf::from("/var/lib/systemd/timers"),
         base: PathBuf::from("/"),
         status_socket: Some(PathBuf::from("/run/boot-status.sock")),
         status_file: PathBuf::from("/run/boot-status"),
         syslog_socket: Some(PathBuf::from("/dev/log")),
+        journal_socket: Some(PathBuf::from("/run/systemd/journal/socket")),
         kernel_log: true,
         control_groups: true,
         console: true,
@@ -110,6 +116,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             ("--log-dir", Some(value)) => {
                 options.logs = PathBuf::from(value);
                 options.early_logs = options.logs.join("early");
+                options.make_logs = true;
             }
             ("--stamp-dir", Some(value)) => options.stamps = PathBuf::from(value),
             ("--directory-base", Some(value)) => options.base = PathBuf::from(value),
@@ -122,6 +129,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                 }
             }
             ("--syslog-socket", Some(value)) => options.syslog_socket = path_or_none(value),
+            ("--journal-socket", Some(value)) => options.journal_socket = path_or_none(value),
             ("--forward", Some("none")) => options.forward = None,
             ("--forward", Some(value)) => {
                 let level = syslog::level(value).ok_or(format!("no level: {value}"))?;
@@ -217,6 +225,8 @@ enum Token {
     Socket(String, usize),
     Kernel,
     Syslog,
+    Native,
+    LogServer,
     Status,
 }
 
@@ -229,11 +239,11 @@ struct Server {
     /// The last record of the kernel that is in the log.
     sequence: Option<u64>,
     syslog: Option<UnixDatagram>,
+    native: Option<UnixDatagram>,
 }
 
-/// A service that prints more than this in the interval is cut off.
-const RATE_BURST: u32 = 10_000;
-const RATE_INTERVAL: u64 = 30 * clock::SECOND;
+/// A message with fields is no larger than this.
+const LARGEST: usize = 16 * 1024 * 1024;
 
 fn failed(what: &str, path: &Path, error: &io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{what} {}: {error}", path.display()))
@@ -262,11 +272,19 @@ impl Server {
             sys::catch_signals(&[libc::SIGCHLD, libc::SIGTERM, libc::SIGINT, libc::SIGHUP])?;
         let kernel_log = options.kernel_log;
         let syslog_path = options.syslog_socket.clone();
+        let native_path = options.journal_socket.clone();
         let status = options.status_socket.clone();
         let status_file = options.status_file.clone();
         let mut manager = Manager::new(options);
         let version = env!("CARGO_PKG_VERSION");
         manager.log("", syslog::INFO, &format!("rustysd {version} started."));
+        for problem in std::mem::take(&mut manager.log_config.problems) {
+            manager.log("", syslog::WARNING, &problem);
+        }
+        if let Some(server) = &manager.log_server {
+            let text = format!("The log also goes to {}.", server.describe());
+            manager.log("", syslog::INFO, &text);
+        }
         if let Err(error) = sys::become_subreaper() {
             let text = format!("Processes that leave their parent are not seen: {error}");
             manager.log("", syslog::WARNING, &text);
@@ -280,15 +298,18 @@ impl Server {
                 }
             }
         }
-        let syslog = syslog_path.and_then(|path| match open_syslog(&path) {
-            Ok(socket) => Some(socket),
-            Err(error) => {
-                let text = failed("cannot listen at", &path, &error).to_string();
-                manager.log("", syslog::WARNING, &text);
-                None
+        let [syslog, native] = [syslog_path, native_path].map(|path| {
+            let path = path?;
+            match open_datagrams(&path) {
+                Ok(socket) => Some(socket),
+                Err(error) => {
+                    let text = failed("cannot listen at", &path, &error).to_string();
+                    manager.log("", syslog::WARNING, &text);
+                    None
+                }
             }
         });
-        let kernel = if kernel_log {
+        let kernel = if kernel_log && manager.log_config.read_kernel {
             match kmsg::Reader::open() {
                 Ok(reader) => Some(reader),
                 Err(error) => {
@@ -311,6 +332,7 @@ impl Server {
             kernel,
             sequence,
             syslog,
+            native,
         };
         server.clear_leftovers();
         Ok(server)
@@ -390,6 +412,13 @@ impl Server {
         if let Some(syslog) = &self.syslog {
             list.push((Token::Syslog, syslog.as_raw_fd(), read));
         }
+        if let Some(native) = &self.native {
+            list.push((Token::Native, native.as_raw_fd(), read));
+        }
+        let server = self.manager.log_server.as_ref();
+        if let Some(fd) = server.and_then(crate::forward::Server::descriptor) {
+            list.push((Token::LogServer, fd, read));
+        }
         for (fd, events) in self.manager.status.descriptors() {
             list.push((Token::Status, fd, events));
         }
@@ -429,6 +458,7 @@ impl Server {
         }
         self.manager
             .log("", syslog::INFO, "All units are stopped. Ending.");
+        self.manager.close_log();
         self.answer_finished();
         for client in &mut self.clients {
             // Whoever waits for the end sees the connection close.
@@ -448,6 +478,12 @@ impl Server {
                 Token::Pipe(fd) => self.read_pipe(*fd),
                 Token::Kernel => self.read_kernel(),
                 Token::Syslog => self.read_syslog(),
+                Token::Native => self.read_native(),
+                Token::LogServer => {
+                    if let Some(server) = &mut self.manager.log_server {
+                        server.looked_up(clock::monotonic());
+                    }
+                }
                 _ => {}
             }
         }
@@ -526,6 +562,7 @@ impl Server {
         };
         let mut lines = Vec::new();
         let mut closed = false;
+        let longest = self.manager.log_config.longest_line;
         let mut buffer = vec![0u8; 64 * 1024];
         // A service that never stops printing must not hold up the others.
         for _ in 0..16 {
@@ -540,7 +577,7 @@ impl Server {
                 Ok(count) => {
                     pipe.buffer
                         .extend_from_slice(buffer.get(..count).unwrap_or_default());
-                    lines.extend(take_lines(&mut pipe.buffer));
+                    lines.extend(take_lines(&mut pipe.buffer, longest));
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -567,18 +604,9 @@ impl Server {
     }
 
     fn store_line(&mut self, index: usize, line: &str) {
-        let now = clock::monotonic();
-        let Some(pipe) = self.manager.pipes.get_mut(index) else {
+        let Some(pipe) = self.manager.pipes.get(index) else {
             return;
         };
-        let mut lost = 0;
-        if pipe.since + RATE_INTERVAL <= now {
-            lost = pipe.count.saturating_sub(RATE_BURST);
-            pipe.count = 0;
-            pipe.since = now;
-        }
-        pipe.count = pipe.count.saturating_add(1);
-        let over = pipe.count > RATE_BURST;
         let (mut level, mut text) = (pipe.level, line);
         if pipe.prefixes {
             if let Some((number, rest)) = syslog::prefix(line) {
@@ -586,32 +614,22 @@ impl Server {
                 text = rest;
             }
         }
-        let record = Record {
-            time: clock::realtime(),
-            monotonic: now,
+        let mut record = Record {
             level,
             facility: pipe.facility,
             identifier: pipe.identifier.clone(),
             pid: pipe.pid,
             unit: pipe.unit.clone(),
-            transport: "stdout".to_string(),
+            transport: "stdout",
             message: text.to_string(),
-            boot: String::new(),
+            ..Record::now()
         };
         let (console, kernel) = (pipe.console, pipe.kernel);
-        if lost > 0 {
-            let text = format!("Suppressed {lost} messages from {}", record.unit);
-            self.manager.log(&record.unit, syslog::WARNING, &text);
-        }
-        if over {
+        if !self.manager.may_log(&record.unit, 0) {
             return;
         }
-        if !text.trim().is_empty() {
-            if let Some(unit) = self.manager.units.get_mut(&record.unit) {
-                unit.last_line = text.trim().chars().take(300).collect();
-            }
-        }
-        self.manager.store(&record);
+        record.fields = self.manager.facts_of(record.pid, &record.unit);
+        self.keep_last_line(&record);
         if kernel {
             self.manager.forward(&record);
         }
@@ -619,13 +637,23 @@ impl Server {
             let text = format!("{}[{}]: {text}", record.identifier, record.pid);
             crate::exec::console(&text);
         }
+        self.manager.store(record);
+    }
+
+    /// The last thing that a unit says is why it failed, if it does.
+    fn keep_last_line(&mut self, record: &Record) {
+        let text = record.message.trim();
+        if !text.is_empty() {
+            if let Some(unit) = self.manager.units.get_mut(&record.unit) {
+                unit.last_line = text.chars().take(300).collect();
+            }
+        }
     }
 
     fn read_kernel(&mut self) {
         let Some(kernel) = &mut self.kernel else {
             return;
         };
-        let offset = clock::realtime().saturating_sub(clock::monotonic());
         let mut last = self.sequence;
         // A kernel that logs without end must not hold up the rest.
         for _ in 0..20_000 {
@@ -637,15 +665,24 @@ impl Server {
             }
             last = Some(found.sequence);
             let mut record = Record {
-                time: offset + found.time,
-                monotonic: found.time,
                 level: found.level,
                 facility: found.facility,
                 identifier: "kernel".to_string(),
-                transport: "kernel".to_string(),
+                transport: "kernel",
                 message: found.text,
-                ..Record::default()
+                ..Record::now()
             };
+            // When the kernel said it, and not when we read it, is what is shown.
+            for name in ["_SOURCE_BOOTTIME_TIMESTAMP", "_SOURCE_MONOTONIC_TIMESTAMP"] {
+                let time = found.time.to_string();
+                record.fields.push(journal::field(name, time));
+            }
+            for (name, value) in found.device {
+                if matches!(name.as_str(), "DEVICE" | "SUBSYSTEM") {
+                    let name = format!("_KERNEL_{name}");
+                    record.fields.push(journal::field(&name, value));
+                }
+            }
             if found.facility != 0 {
                 // Written there by a program, which may have been rustysd.
                 let forwarded = &mut self.manager.forwarded;
@@ -655,11 +692,14 @@ impl Server {
                 }
                 let message = syslog::parse(&record.message);
                 let identifier = message.identifier.unwrap_or("unknown").to_string();
-                record.pid = message.pid.unwrap_or(0);
+                if let Some(pid) = message.pid {
+                    let pid = pid.to_string();
+                    record.fields.push(journal::field("SYSLOG_PID", pid));
+                }
                 record.message = message.text.to_string();
                 record.identifier = identifier;
             }
-            self.manager.journal.write(&record);
+            self.manager.store(record);
         }
         if last != self.sequence {
             self.sequence = last;
@@ -672,33 +712,113 @@ impl Server {
     }
 
     fn read_syslog(&mut self) {
+        let longest = self.manager.log_config.longest_line;
         let mut buffer = vec![0u8; 64 * 1024];
         for _ in 0..256 {
             let Some(socket) = &self.syslog else {
                 return;
             };
-            let Ok((count, sender)) = sys::receive(socket.as_raw_fd(), &mut buffer) else {
+            let Ok(sender) = sys::receive_with(socket.as_raw_fd(), &mut buffer) else {
                 return;
             };
-            let text = String::from_utf8_lossy(buffer.get(..count).unwrap_or_default());
+            let text = String::from_utf8_lossy(buffer.get(..sender.count).unwrap_or_default());
             let message = syslog::parse(&text);
-            let unit = self.manager.find_pid(sender).unwrap_or_default();
-            let record = Record {
-                time: clock::realtime(),
-                monotonic: clock::monotonic(),
+            let mut record = Record {
                 level: message.level,
                 facility: message.facility,
                 identifier: message
                     .identifier
-                    .map_or_else(|| cgroup::command_name(sender), String::from),
-                pid: message.pid.unwrap_or(sender),
-                unit,
-                transport: "syslog".to_string(),
-                message: cut(message.text).to_string(),
-                boot: String::new(),
+                    .map_or_else(|| cgroup::command_name(sender.pid), String::from),
+                pid: sender.pid,
+                unit: self.manager.find_pid(sender.pid).unwrap_or_default(),
+                transport: "syslog",
+                message: cut(message.text, longest).to_string(),
+                ..Record::now()
             };
-            self.manager.store(&record);
+            if !self.manager.may_log(&record.unit, sender.user) {
+                continue;
+            }
+            record.fields = self.facts_of_sender(&sender, &record.unit);
+            if let Some(pid) = message.pid {
+                let pid = pid.to_string();
+                record.fields.push(journal::field("SYSLOG_PID", pid));
+            }
+            self.manager.store(record);
         }
+    }
+
+    /// With the user that the kernel names even if the process has ended.
+    fn facts_of_sender(&mut self, sender: &sys::Received, unit: &str) -> Vec<Vec<u8>> {
+        let mut fields = self.manager.facts_of(sender.pid, unit);
+        if sender.pid > 0 {
+            fields.retain(|field| !field.starts_with(b"_UID=") && !field.starts_with(b"_GID="));
+            fields.push(journal::field("_UID", sender.user.to_string()));
+            fields.push(journal::field("_GID", sender.group.to_string()));
+        }
+        fields
+    }
+
+    /// Messages of `sd_journal_send`, with the fields that the program gives them.
+    fn read_native(&mut self) {
+        for _ in 0..256 {
+            let Some(socket) = &self.native else {
+                return;
+            };
+            let fd = socket.as_raw_fd();
+            let Ok(size) = sys::next_size(fd) else {
+                return;
+            };
+            let mut buffer = vec![0u8; size.min(LARGEST)];
+            let Ok(mut sender) = sys::receive_with(fd, &mut buffer) else {
+                return;
+            };
+            buffer.truncate(sender.count);
+            // What is too large for a datagram comes as a file in memory.
+            if sender.count == 0 && sender.descriptors.len() == 1 {
+                let Some(file) = sender.descriptors.pop() else {
+                    continue;
+                };
+                match sys::read_from_memory(file, LARGEST as u64) {
+                    Ok(bytes) => buffer = bytes,
+                    Err(error) => {
+                        let text = format!("A message of PID {} is lost: {error}", sender.pid);
+                        self.manager.log("", syslog::WARNING, &text);
+                        continue;
+                    }
+                }
+            }
+            for fields in native::parse(&buffer) {
+                self.store_native(&sender, fields);
+            }
+        }
+    }
+
+    fn store_native(&mut self, sender: &sys::Received, mut fields: Vec<Vec<u8>>) {
+        let text = |name: &str| {
+            native::value(&fields, name).map(|value| String::from_utf8_lossy(value).into_owned())
+        };
+        let mut record = Record {
+            level: text("PRIORITY")
+                .and_then(|level| syslog::level(&level))
+                .unwrap_or(syslog::INFO),
+            facility: text("SYSLOG_FACILITY")
+                .and_then(|facility| syslog::facility(&facility))
+                .unwrap_or(1),
+            identifier: text("SYSLOG_IDENTIFIER")
+                .unwrap_or_else(|| cgroup::command_name(sender.pid)),
+            pid: sender.pid,
+            unit: self.manager.find_pid(sender.pid).unwrap_or_default(),
+            transport: "journal",
+            message: text("MESSAGE").unwrap_or_default(),
+            ..Record::now()
+        };
+        if !self.manager.may_log(&record.unit, sender.user) {
+            return;
+        }
+        fields.extend(self.facts_of_sender(sender, &record.unit));
+        record.fields = fields;
+        self.keep_last_line(&record);
+        self.manager.store(record);
     }
 
     // --- questions -----------------------------------------------------------------
@@ -898,6 +1018,19 @@ impl Server {
                 manager.reload();
                 Vec::new()
             }
+            "log-flush" => {
+                let result = manager.journal.flush();
+                result.map_err(|error| Refusal(1, format!("Failed to flush: {error}")))?;
+                Vec::new()
+            }
+            "log-rotate" => {
+                manager.journal.rotate();
+                Vec::new()
+            }
+            "log-sync" => {
+                manager.journal.sync();
+                Vec::new()
+            }
             "manager" => {
                 reply.manager = manager.describe_manager();
                 Vec::new()
@@ -982,7 +1115,10 @@ impl Client {
     }
 }
 
-fn open_syslog(path: &Path) -> io::Result<UnixDatagram> {
+fn open_datagrams(path: &Path) -> io::Result<UnixDatagram> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory)?;
+    }
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
         _ => {}
@@ -991,30 +1127,30 @@ fn open_syslog(path: &Path) -> io::Result<UnixDatagram> {
     socket.set_nonblocking(true)?;
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o666);
     fs::set_permissions(path, mode)?;
-    sys::set_option(socket.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PASSCRED, 1)?;
+    let fd = socket.as_raw_fd();
+    sys::set_option(fd, libc::SOL_SOCKET, libc::SO_PASSCRED, 1)?;
+    // As journald has it. Without it a burst of messages has to wait earlier.
+    let _ = sys::set_option(fd, libc::SOL_SOCKET, libc::SO_RCVBUFFORCE, 8 << 20);
     Ok(socket)
 }
 
-fn cut(text: &str) -> &str {
-    match text
-        .char_indices()
-        .find(|(index, _)| *index >= journal::LONGEST)
-    {
+fn cut(text: &str, longest: usize) -> &str {
+    match text.char_indices().find(|(index, _)| *index >= longest) {
         Some((index, _)) => text.get(..index).unwrap_or(text),
         None => text,
     }
 }
 
 /// The complete lines of a buffer, and a line that is too long in pieces.
-fn take_lines(buffer: &mut Vec<u8>) -> Vec<String> {
+fn take_lines(buffer: &mut Vec<u8>, longest: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut start = 0;
     loop {
         let rest = buffer.get(start..).unwrap_or_default();
-        let window = rest.get(..journal::LONGEST).unwrap_or(rest);
+        let window = rest.get(..longest).unwrap_or(rest);
         let (length, skip) = match window.iter().position(|byte| *byte == b'\n') {
             Some(end) => (end, end + 1),
-            None if rest.len() >= journal::LONGEST => (journal::LONGEST, journal::LONGEST),
+            None if rest.len() >= longest => (longest, longest),
             None => break,
         };
         let line = rest.get(..length).unwrap_or_default();
@@ -1033,18 +1169,18 @@ mod tests {
     #[test]
     fn lines_of_a_pipe() {
         let mut buffer = b"one\ntwo\r\n\nthr".to_vec();
-        assert_eq!(take_lines(&mut buffer), ["one", "two", ""]);
+        assert_eq!(take_lines(&mut buffer, 100), ["one", "two", ""]);
         assert_eq!(buffer, b"thr");
-        let mut buffer = vec![b'x'; journal::LONGEST + 5];
-        assert_eq!(take_lines(&mut buffer).len(), 1);
+        let mut buffer = vec![b'x'; 105];
+        assert_eq!(take_lines(&mut buffer, 100).len(), 1);
         assert_eq!(buffer.len(), 5);
     }
 
     #[test]
     fn long_messages_are_cut_between_characters() {
-        let text = "é".repeat(journal::LONGEST);
-        assert!(cut(&text).len() <= journal::LONGEST + 1);
-        assert_eq!(cut("short"), "short");
+        let text = "é".repeat(100);
+        assert!(cut(&text, 99).len() <= 100);
+        assert_eq!(cut("short", 99), "short");
     }
 
     #[test]

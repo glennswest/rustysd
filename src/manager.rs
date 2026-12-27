@@ -4,13 +4,14 @@ use crate::boot_status::{BootStatus, State, UnitState, STAGES};
 use crate::cgroup::{self, Tree};
 use crate::clock::{self, SECOND};
 use crate::config::{Kind, LoadState, UnitConfig};
+use crate::forward;
 use crate::journal::{self, Record};
 use crate::service::{Phase, ServiceState};
 use crate::sockets::{self, Connection};
 use crate::timers::{self, Facts, Next};
 use crate::unitfile::Paths;
 use crate::{conditions, control, exec, names, sys, syslog};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 
@@ -20,15 +21,20 @@ pub struct Options {
     pub paths: Paths,
     /// Sockets and what else ends with the boot.
     pub runtime: PathBuf,
+    /// Where the log is kept, as `/var/log/journal`.
     pub logs: PathBuf,
     /// The log until `logs` can be written.
     pub early_logs: PathBuf,
+    /// `logs` was given by somebody, so it is made if it is not there.
+    pub make_logs: bool,
     pub stamps: PathBuf,
     /// What `RuntimeDirectory=` and the others are below of.
     pub base: PathBuf,
     pub status_socket: Option<PathBuf>,
     pub status_file: PathBuf,
     pub syslog_socket: Option<PathBuf>,
+    /// For `sd_journal_send`.
+    pub journal_socket: Option<PathBuf>,
     pub kernel_log: bool,
     pub control_groups: bool,
     /// Print the boot on the console.
@@ -243,9 +249,6 @@ pub struct Pipe {
     pub console: bool,
     pub kernel: bool,
     pub buffer: Vec<u8>,
-    /// Messages in this interval, and the start of it.
-    pub count: u32,
-    pub since: u64,
 }
 
 pub struct Manager {
@@ -257,6 +260,14 @@ pub struct Manager {
     pub pipes: Vec<Pipe>,
     pub groups: Tree,
     pub journal: journal::Writer,
+    /// journald.conf
+    pub log_config: journal::Config,
+    /// The log server on the network.
+    pub log_server: Option<forward::Server>,
+    /// What the kernel says of the processes that log, and when it said that.
+    facts: HashMap<i32, (u64, Vec<Vec<u8>>)>,
+    /// Who has said how many messages since when.
+    rates: HashMap<String, (u64, u64)>,
     pub boot: String,
     pub status: BootStatus,
     pub started: Moment,
@@ -278,14 +289,31 @@ const IDLE_TIMEOUT: u64 = 5 * SECOND;
 impl Manager {
     pub fn new(options: Options) -> Manager {
         let boot = clock::boot_id(&options.runtime);
-        let directories = journal::directories(&options.logs, &options.early_logs);
+        let command_line = conditions::command_line();
+        let mut log_config = journal::Config::load(&options.base, &command_line);
+        if options.make_logs && log_config.storage == journal::conf::Storage::Auto {
+            log_config.storage = journal::conf::Storage::Persistent;
+        }
+        let places = vec![options.logs.clone(), options.early_logs.clone()];
+        let log_server = log_config.server.as_ref().and_then(|text| {
+            let server = forward::Server::new(text);
+            if server.is_none() {
+                let text = format!("Not the address of a log server: {text}");
+                log_config.problems.push(text);
+            }
+            server
+        });
         let groups = if options.control_groups {
             Tree::own()
         } else {
             Tree::none()
         };
         Manager {
-            journal: journal::Writer::new(directories, boot.clone(), journal::Limits::default()),
+            journal: journal::Writer::new(places, &options.runtime, &boot, log_config.clone()),
+            log_config,
+            log_server,
+            facts: HashMap::new(),
+            rates: HashMap::new(),
             boot,
             groups,
             options,
@@ -311,26 +339,130 @@ impl Manager {
 
     /// A message of rustysd, about a unit or about itself.
     pub fn log(&mut self, unit: &str, level: u8, message: &str) {
+        let pid = sys::own_pid();
         let record = Record {
-            time: clock::realtime(),
-            monotonic: clock::monotonic(),
             level,
             facility: syslog::DAEMON,
             identifier: "rustysd".to_string(),
-            pid: sys::own_pid(),
+            pid,
             unit: unit.to_string(),
-            transport: "driver".to_string(),
+            transport: "driver",
             message: message.to_string(),
-            boot: String::new(),
+            fields: self.facts_of(pid, ""),
+            ..Record::now()
         };
-        self.store(&record);
+        self.store(record);
     }
 
-    pub fn store(&mut self, record: &Record) {
+    /// What is known of a process that logs, as fields. They are asked for once in a
+    /// second, and those of a process that has just ended are still good.
+    pub fn facts_of(&mut self, pid: i32, unit: &str) -> Vec<Vec<u8>> {
+        let now = clock::monotonic();
+        if pid <= 0 {
+            return Vec::new();
+        }
+        let known = self.facts.get(&pid).map(|(time, _)| *time);
+        if known.is_none_or(|time| time + SECOND <= now) {
+            match cgroup::fields(pid) {
+                Some(fields) => {
+                    self.facts
+                        .retain(|_, (time, _)| *time + 5 * SECOND > now);
+                    self.facts.insert(pid, (now, fields));
+                }
+                None if known.is_some_and(|time| time + 5 * SECOND <= now) => {
+                    self.facts.remove(&pid);
+                }
+                None => {}
+            }
+        }
+        let mut fields = match self.facts.get(&pid) {
+            Some((_, fields)) => fields.clone(),
+            None => Vec::new(),
+        };
+        if let Some(unit) = self.units.get(unit) {
+            if !unit.service.invocation.is_empty() {
+                let id = &unit.service.invocation;
+                fields.push(journal::field("_SYSTEMD_INVOCATION_ID", id));
+            }
+        }
+        fields
+    }
+
+    /// Whether this one may say one more thing. `RateLimitBurst=` is for each unit, and
+    /// the log has the number of messages that were left out.
+    pub fn may_log(&mut self, unit: &str, user: u32) -> bool {
+        let (interval, burst) = (self.log_config.rate_interval, self.log_config.rate_burst);
+        if interval == 0 || burst == 0 {
+            return true;
+        }
+        let who = if unit.is_empty() {
+            format!("user {user}")
+        } else {
+            unit.to_string()
+        };
+        let now = clock::monotonic();
+        if self.rates.len() > 1000 {
+            self.rates
+                .retain(|_, (since, _)| *since + interval > now);
+        }
+        let (since, count) = self.rates.entry(who.clone()).or_insert((now, 0));
+        let mut lost = 0;
+        if *since + interval <= now {
+            lost = count.saturating_sub(burst);
+            (*since, *count) = (now, 0);
+        }
+        *count += 1;
+        let good = *count <= burst;
+        if lost > 0 {
+            let text = format!("Suppressed {lost} messages from {who}");
+            self.log(unit, syslog::WARNING, &text);
+        }
+        good
+    }
+
+    /// Store a message, and give it to all who want it.
+    pub fn store(&mut self, record: Record) {
+        let config = &self.log_config;
+        let level = record.level;
+        if let Some(server) = &mut self.log_server {
+            if level <= config.level_syslog {
+                server.push(&record);
+            }
+        }
+        // The kernel shows its messages itself.
+        if record.transport != "kernel" {
+            if config.to_syslog && level <= config.level_syslog {
+                forward::to_syslog(&record, forward::SYSLOG);
+            }
+            if config.to_console && level <= config.level_console {
+                let text = format!("{}: {}\r\n", forward::name_and_pid(&record), record.message);
+                forward::to_terminal(config.console.as_ref(), &text);
+            }
+            if config.to_wall && level <= config.level_wall {
+                forward::to_wall(&record);
+            }
+            let least = match config.to_kernel {
+                Some(true) => Some(config.level_kernel),
+                Some(false) => None,
+                None => self.options.forward,
+            };
+            if least.is_some_and(|least| level <= least || record.transport == "driver") {
+                self.forward(&record);
+            }
+        }
         self.journal.write(record);
-        let wanted = |level: u8| record.level <= level || record.transport == "driver";
-        if record.transport != "kernel" && self.options.forward.is_some_and(wanted) {
-            self.forward(record);
+    }
+
+    /// The end of the log of this rustysd.
+    pub fn close_log(&mut self) {
+        self.journal.close();
+        // What still waits for the network has a moment.
+        for _ in 0..10 {
+            let Some(server) = self.log_server.as_mut().filter(|s| s.due().is_some()) else {
+                break;
+            };
+            server.work(clock::monotonic());
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
@@ -346,7 +478,7 @@ impl Manager {
             .chars()
             .take(700)
             .collect();
-        let text = format!("{}[{}]: {text}", record.identifier, record.pid);
+        let text = format!("{}: {text}", forward::name_and_pid(record));
         if std::fs::write("/dev/kmsg", format!("<{number}>{text}")).is_ok() {
             self.forwarded.push_back(text);
             if self.forwarded.len() > 256 {
@@ -1642,6 +1774,12 @@ impl Manager {
     pub fn work_on_time(&mut self) {
         let now = clock::monotonic();
         let realtime = clock::realtime();
+        if self.journal.sync_due().is_some_and(|time| time <= now) {
+            self.journal.sync();
+        }
+        if let Some(server) = &mut self.log_server {
+            server.work(now);
+        }
         let look = now >= self.devices_checked + 5 * SECOND;
         if look {
             self.devices_checked = now;
@@ -1683,6 +1821,10 @@ impl Manager {
         // Clocks that are set by somebody do not wake us, so look now and then.
         let mut wait = 30 * SECOND;
         let mut at = |time: u64| wait = wait.min(time.saturating_sub(now));
+        let log = self.log_server.as_ref().and_then(forward::Server::due);
+        for time in [self.journal.sync_due(), log].into_iter().flatten() {
+            at(time);
+        }
         for unit in self.units.values() {
             if let Some(time) = unit.service.next_deadline() {
                 at(time);

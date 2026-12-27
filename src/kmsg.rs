@@ -13,6 +13,8 @@ pub struct Record {
     /// Microseconds since the start of the machine.
     pub time: u64,
     pub text: String,
+    /// What the kernel says about the device: `SUBSYSTEM` and `DEVICE`.
+    pub device: Vec<(String, String)>,
 }
 
 /// `6,1234,5678901,-;text` and then lines with a space that name the device.
@@ -22,13 +24,19 @@ pub fn parse(record: &str) -> Option<Record> {
     let number: u32 = fields.next()?.parse().ok()?;
     let sequence = fields.next()?.parse().ok()?;
     let time = fields.next()?.parse().ok()?;
-    let line = body.lines().next().unwrap_or("");
+    let mut lines = body.lines();
+    let line = lines.next().unwrap_or("");
+    let device = lines
+        .filter_map(|line| line.strip_prefix(' ')?.split_once('='))
+        .map(|(name, value)| (name.to_string(), unescape(value)))
+        .collect();
     Some(Record {
         facility: u8::try_from(number >> 3).unwrap_or(1),
         level: (number & 7) as u8,
         sequence,
         time,
         text: unescape(line),
+        device,
     })
 }
 
@@ -100,6 +108,7 @@ mod tests {
                 sequence: 1234,
                 time: 5_678_901,
                 text: "eth0: link A-up".into(),
+                device: vec![("SUBSYSTEM".into(), "net".into())],
             }
         );
         assert_eq!(parse("30,1,2,-,caller=T1;x").unwrap().facility, 3);

@@ -76,6 +76,7 @@ impl System {
             .arg(format!("--directory-base={}", at("root")))
             .arg(format!("--status-socket={}", at("boot-status.sock")))
             .arg(format!("--syslog-socket={}", at("syslog")))
+            .arg(format!("--journal-socket={}", at("journal")))
             .args([
                 "--no-kernel-log",
                 "--no-cgroups",
@@ -293,7 +294,46 @@ fn helper() {
                 .unwrap();
             forever();
         }
+        "native" => {
+            let send = |bytes: &[u8]| {
+                let socket = UnixDatagram::unbound().unwrap();
+                socket.send_to(bytes, base.join("journal")).unwrap();
+            };
+            // As sd_journal_send writes it, and with a field that nobody may give.
+            let mut text = b"MESSAGE\n".to_vec();
+            text.extend(9u64.to_le_bytes());
+            text.extend(b"two\nlines\nPRIORITY=3\nMY_FIELD=mine\n_PID=1\n");
+            text.extend(b"MESSAGE_ID=0123456789abcdef0123456789abcdef\nSYSLOG_IDENTIFIER=nat\n");
+            send(&text);
+            let long = format!("MESSAGE=large\nLARGE={}\n", "x".repeat(1 << 20));
+            send_as_file(&base.join("journal"), long.as_bytes());
+            forever();
+        }
         other => panic!("no helper {other}"),
+    }
+}
+
+/// As libsystemd sends what is too large for a datagram: as a file in memory.
+fn send_as_file(path: &std::path::Path, bytes: &[u8]) {
+    let mut file = unsafe {
+        let fd = libc::memfd_create(c"message".as_ptr(), libc::MFD_CLOEXEC);
+        assert!(fd >= 0);
+        fs::File::from_raw_fd(fd)
+    };
+    file.write_all(bytes).unwrap();
+    let socket = UnixDatagram::unbound().unwrap();
+    socket.connect(path).unwrap();
+    unsafe {
+        let mut control = [0u64; 8];
+        let mut message: libc::msghdr = std::mem::zeroed();
+        message.msg_control = control.as_mut_ptr().cast();
+        message.msg_controllen = libc::CMSG_SPACE(4) as _;
+        let header = libc::CMSG_FIRSTHDR(&message);
+        (*header).cmsg_level = libc::SOL_SOCKET;
+        (*header).cmsg_type = libc::SCM_RIGHTS;
+        (*header).cmsg_len = libc::CMSG_LEN(4) as _;
+        std::ptr::write_unaligned(libc::CMSG_DATA(header).cast::<i32>(), file.as_raw_fd());
+        assert_eq!(libc::sendmsg(socket.as_raw_fd(), &message, 0), 0);
     }
 }
 
@@ -783,6 +823,75 @@ fn what_services_say_is_in_the_log() {
     follow.kill().unwrap();
     follow.wait().unwrap();
     assert!(found);
+}
+
+#[test]
+fn messages_with_fields() {
+    let mut system = System::start(&[(
+        "n.service",
+        "[Service]\nExecStart=@SELF@\nEnvironment=HELPER=native BASE=@BASE@\n",
+    )]);
+    system.ok("start n");
+    system.wait_for_log("n", "large");
+    let json = |line: &str| -> serde_json::Value {
+        let args: Vec<&str> = line.split_whitespace().collect();
+        serde_json::from_str(&system.output("journalctl", &args).out).unwrap()
+    };
+    let value = json("-o json MY_FIELD=mine -u n -p err -t nat");
+    assert_eq!(value["MESSAGE"], "two\nlines");
+    assert_eq!(value["MESSAGE_ID"], "0123456789abcdef0123456789abcdef");
+    assert_eq!(value["_TRANSPORT"], "journal");
+    assert_eq!(value["_SYSTEMD_UNIT"], "n.service");
+    assert_eq!(value["_PID"], system.property("n.service", "MainPID"));
+    let user = rustysd::sys::effective_uid().to_string();
+    assert_eq!(value["_UID"], user);
+    let value = json("-o json -u n _TRANSPORT=journal --output-fields=LARGE -n 1");
+    assert_eq!(value["LARGE"].as_str().unwrap().len(), 1 << 20);
+
+    // rustysd ends as it should, and the next one goes on in the same file.
+    assert_eq!(system.end(), 0);
+    system.run();
+    let count = |system: &System| {
+        let logs = rustysd::journal::directories(&[system.path("log")], None);
+        let files = |path: &PathBuf| rustysd::journal::files_in(path);
+        logs.iter().flat_map(files).count()
+    };
+    assert_eq!(count(&system), 1);
+    assert_eq!(system.output("journalctl", &["--rotate"]).code, 0);
+    system.ok("start n");
+    assert_eq!(count(&system), 2);
+    let removed = system.output("journalctl", &["--vacuum-files=1"]);
+    assert_eq!(removed.code, 0);
+    assert!(removed.err.contains("Deleted archived journal "), "{removed:?}");
+    assert_eq!(count(&system), 1);
+    for request in ["--sync", "--flush"] {
+        assert_eq!(system.output("journalctl", &[request]).code, 0, "{request}");
+    }
+}
+
+#[test]
+fn settings_of_journald_conf() {
+    let mut system = System::new(&[(
+        "a.service",
+        "[Service]\nType=oneshot\nExecStart=/bin/sh -c 'seq 100; echo \"<7>debug\"'\n",
+    )]);
+    let directory = system.path("root/etc/systemd/journald.conf.d");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(
+        directory.join("test.conf"),
+        "[Journal]\nRateLimitIntervalSec=1s\nRateLimitBurst=30\nMaxLevelStore=info\nSeal=yes\n",
+    )
+    .unwrap();
+    system.run();
+    assert!(system.log("").contains("Seal= is not applied."));
+    system.ok("start a");
+    let count = system.log("-u a -t sh").lines().count();
+    assert_eq!(count, 30);
+    std::thread::sleep(Duration::from_millis(1100));
+    system.ok("start a");
+    let log = system.log("-u a");
+    assert!(log.contains("Suppressed 71 messages from a.service"), "{log}");
+    assert!(!log.contains("debug"));
 }
 
 #[test]

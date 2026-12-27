@@ -8,7 +8,7 @@ use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const SEARCH: [&str; 6] = [
@@ -598,14 +598,7 @@ pub fn base_environment(exec: &Exec) -> Environment {
 
 /// Write to the console without ever waiting for it.
 pub fn console(text: &str) {
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
-        .open("/dev/console");
-    if let Ok(file) = file {
-        // There may be no console, or a full one; the log has the message.
-        let _ = sys::write(file.as_raw_fd(), format!("{text}\r\n").as_bytes());
-    }
+    crate::forward::to_terminal(Path::new("/dev/console"), &format!("{text}\r\n"));
 }
 
 /// A time limit in the form that `WATCHDOG_USEC` has.

@@ -13,8 +13,9 @@ flowchart LR
   end
   service -->|fork, exec| processes
   processes -->|pipes, notify, SIGCHLD| loop
-  programs -->|/dev/log| loop
-  loop --> log[(log)]
+  programs -->|/dev/log, sd_journal_send| loop
+  loop -->|RFC 5424| server[log server]
+  loop --> log[(journal)]
   systemctl <-->|control socket| loop
   loop --> screen[boot screen]
   journalctl --> log
@@ -45,7 +46,9 @@ the old one left, and starts the units again. An SSH session that is open ends w
 | `config`, `conditions` | a unit as values |
 | `manager` | units, jobs, order, dependencies, sockets, timers |
 | `service`, `exec`, `cgroup`, `sockets`, `timers` | what is done for them |
-| `syslog`, `kmsg`, `journal` | messages in, records out |
+| `syslog`, `kmsg`, `journal::native` | messages in |
+| `journal` | the files: `format`, `append` (writes one), `read`, `write` (which there are), `conf` (journald.conf) |
+| `forward` | messages out: syslog, the console, terminals, a log server |
 | `boot_status` | the progress of the boot |
 | `control`, `client`, `systemctl`, `journalctl` | the commands |
 | `server` | the loop |
@@ -75,19 +78,23 @@ not there.
 
 ## The log
 
-Records are lines of JSON in `/var/log/rustysd`, 8 MiB a file and 64 MiB in all. Until
-`/var/log` can be written they are in `/run/log/rustysd`, and they move when it can.
-stdout and stderr of services, `/dev/log` and `/dev/kmsg` come in. Warnings and worse go
-out to `/dev/kmsg`, so a serial console has them. A service that prints more than 10,000
-lines in 30 s is cut off until the 30 s are over, and the log has the count.
+The log is systemd's: the same files at the same places, so Fedora's `journalctl` reads
+what rustysd wrote, and the reverse. [journal.md](journal.md) has all of it.
 
-This is not journald's format, and the native protocol of journald is not there (#4).
+stdout and stderr of services, `/dev/log`, the native protocol of journald and `/dev/kmsg`
+come in. Warnings and worse go out to `/dev/kmsg`, so a serial console has them.
 
-The files are readable by root and the group of the directory, as they can have secrets.
+One file is written with `pwrite`, not through a map as journald does it: a full disk is an
+error then, and not a `SIGBUS`. What a message needs is in the file before the header counts
+the message, so readers need no lock.
+
+What could wait has a process of its own: `fdatasync`, and the question for the address of
+the log server.
 
 ## Checks
 
 `deploy/check.sh` has all: the tests in the modules, every setting (`tests/options.rs`),
 damaged input (`tests/fuzz.rs`), the real program with units of its own
 (`tests/manager.rs`), and a boot in QEMU with Fedora's own sshd units, a console login,
-tinycloudinit and stormdnf (`test/boot/`).
+tinycloudinit and stormdnf (`test/boot/`). In both, systemd's own `journalctl --verify` checks
+our journal files, and in QEMU ours reads what systemd's journald wrote.

@@ -58,5 +58,6 @@ other verbs are for root and for the user that rustysd runs as. The kernel says 
 
 ## The log
 
-`journalctl -o json` has the names of systemd's fields, and is the way to read the log
-from a program. In the files, a record is a line with short names (`src/journal.rs`).
+Programs write to it as to journald: `sd_journal_send`, `/dev/log`, or stdout. To read it,
+use `journalctl -o json` or `-o export`, or the files, which are systemd's
+([journal.md](journal.md)).

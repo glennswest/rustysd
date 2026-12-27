@@ -56,7 +56,9 @@ Left on Lite, not ours: SSH by socket activation (stormshell-admin#69, stormcos-
 Next, each when it is handed over (all absent now):
 
 - [ ] #2: sandboxing. #3: `.path` units.
-- [ ] #4: journald's protocol, file format and `journald.conf`, forwarding.
+- [ ] #4: systemd's journal: protocol, files, `journald.conf`, forwarding, a log server
+      ([docs/journal.md](docs/journal.md)). Written; open until the build and the boot test pass.
+      Lite makes `/var/log/journal` at install (stormcos-lite#80).
 - [ ] #5: `.mount`, `.automount`, `.swap`, network file systems. Lite's PID 1 mounts `/etc/fstab`;
       who does it in the end is to be settled there.
 - [ ] #6: `systemd-tmpfiles`, `hostnamectl` and the like, `systemd-analyze`, `rsdctl`.

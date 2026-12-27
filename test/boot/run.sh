@@ -35,6 +35,7 @@ echo "== boot test on Linux $release, $(rpm -q openssh-server 2>/dev/null || ech
 components=$work/components/bin
 
 tree=$work/root
+mkdir -p "$tree"/var/log/journal
 mkdir -p "$tree"/{etc/ssh,etc/yum.repos.d,etc/sysconfig,proc,sys,dev,run,tmp,root,modules,usr/bin,usr/lib64,usr/local/sbin} \
   "$tree"/usr/{libexec/openssh,share/empty.sshd} "$tree"/{var/lib,var/log,etc/systemd/system,usr/lib/systemd/system}
 ln -s usr/bin "$tree/bin"
@@ -57,7 +58,7 @@ copy() { # program: with its libraries
     [[ -e $tree/usr/lib64/$(basename "$library") ]] || install -m 755 "$library" "$tree/usr/lib64/"
   done < <(ldd "$file" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*' || true)
 }
-for name in bash cat chmod chown env id kill ls nice rm sleep stat stty touch sshd ssh-keygen; do
+for name in bash cat chmod chown cp env id kill logger ls mkdir mount nice rm sleep stat stty touch unshare sshd ssh-keygen; do
   file=$(PATH=/usr/bin:/usr/sbin type -P "$name") || { echo "boot test: $name is missing" >&2; exit 1; }
   copy "$file"
 done
@@ -66,6 +67,17 @@ for file in /usr/libexec/openssh/*; do
   mv "$tree/usr/bin/$(basename "$file")" "$tree/usr/libexec/openssh/"
 done
 ln -s bash "$tree/usr/bin/sh"
+# systemd's own journald and journalctl: each side reads the files of the other. They
+# load what they need to decompress by themselves, so ldd does not name it.
+mkdir -p "$tree/usr/libexec/systemd"
+for file in /usr/bin/journalctl /usr/lib/systemd/systemd-journald; do
+  copy "$file"
+  mv "$tree/usr/bin/$(basename "$file")" "$tree/usr/libexec/systemd/"
+done
+for library in liblz4.so.1 libzstd.so.1; do
+  [[ -e $tree/usr/lib64/$library ]] || install -m 755 "/usr/lib64/$library" "$tree/usr/lib64/"
+done
+echo 00112233445566778899aabbccddeeff >"$tree/etc/machine-id"
 install -m 755 "$binary" "$tree/usr/bin/rustysd"
 ln -s rustysd "$tree/usr/bin/systemctl"
 ln -s rustysd "$tree/usr/bin/journalctl"

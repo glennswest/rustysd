@@ -595,7 +595,7 @@ pub static LIMITS: [(&str, libc::c_int, Measure); 16] = [
 ];
 
 /// `4K`, `1.5G` or a number of bytes.
-fn bytes(text: &str) -> Option<u64> {
+pub fn bytes(text: &str) -> Option<u64> {
     let text = text.trim();
     let end = text
         .find(|c: char| !c.is_ascii_digit() && c != '.')

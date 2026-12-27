@@ -527,8 +527,6 @@ impl Manager {
             unit: name.to_string(),
             fd: reader,
             buffer: Vec::new(),
-            count: 0,
-            since: 0,
         };
         // A pipe that blocks would hold everything up, but this cannot fail for one.
         if sys::set_nonblocking(pipe.fd.as_raw_fd()).is_ok() {

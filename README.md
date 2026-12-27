@@ -19,8 +19,9 @@ starts it ([docs/pid1.md](docs/pid1.md)).
   capabilities, environment, watchdog and control groups.
 - **Socket activation**, with `Accept=yes` too: Fedora's own `sshd.socket` works as it is.
 - **Timers**: `OnCalendar`, `OnBootSec`, `OnUnitActiveSec` and the others, `Persistent`.
-- **A log** of services, syslog and the kernel, and `journalctl` with `-u`, `-b`, `-f`,
-  `-p` and more.
+- **The journal**, in systemd's files and with its protocol: Fedora's `journalctl` reads it, and
+  ours reads Fedora's. `journald.conf`, and a log server over the network
+  ([docs/journal.md](docs/journal.md)).
 - **`systemctl`** for what people type, with systemd's output and exit statuses.
 - **The progress of the boot** for a boot screen ([docs/protocols.md](docs/protocols.md)).
 
@@ -28,8 +29,8 @@ starts it ([docs/pid1.md](docs/pid1.md)).
 is not. The second list matters: **sandboxing (`ProtectSystem`, `PrivateTmp`,
 `SystemCallFilter` and so on) is not applied**, and the log names each unit that asks for it.
 
-There is no D-Bus interface. rustysd does not mount file systems (#5), its log is not in
-journald's format (#4), and `systemd-tmpfiles`, `hostnamectl` and the like are not there (#6).
+There is no D-Bus interface. rustysd does not mount file systems (#5), and
+`systemd-tmpfiles`, `hostnamectl` and the like are not there (#6).
 
 ## Install
 

@@ -9,6 +9,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 FAILURES = []
@@ -112,6 +113,24 @@ class Machine:
             return False
 
 
+class LogServer:
+    """A syslog server on this machine, which the guest reaches at 10.0.2.2."""
+
+    def __init__(self):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.port = self.socket.getsockname()[1]
+        self.lines = []
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def listen(self):
+        while True:
+            self.lines.append(self.socket.recv(65536).decode(errors="replace"))
+
+    def has(self, *parts):
+        return any(all(part in line for part in parts) for line in self.lines)
+
+
 def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -139,7 +158,78 @@ def finished(machine):
     return state
 
 
-def whole_system(machine):
+FEDORAS = "/usr/libexec/systemd/journalctl --no-pager"
+NATIVE = r"""logger --journald <<X
+MESSAGE_ID=0123456789abcdef0123456789abcdef
+MESSAGE=native from logger
+PRIORITY=4
+FOO=bar
+X
+"""
+
+
+def verify(machine, what):
+    """Fedora's journalctl checks every file of the log."""
+    code, text = machine.run(
+        f"for f in /var/log/journal/*/*.journal; do {FEDORAS} --verify --file $f 2>&1; done; ls -l /var/log/journal/*"
+    )
+    good = "PASS: /var/log/journal/" in text and "FAIL" not in text
+    expect(what, code == 0 and good, text)
+
+
+def the_journal(machine, server):
+    print("-- the journal, ours and Fedora's")
+    code, text = machine.run(f"{NATIVE}journalctl -o json FOO=bar")
+    print(text)
+    try:
+        entry = json.loads(text)
+    except ValueError:
+        entry = {}
+    wanted = {"MESSAGE": "native from logger", "PRIORITY": "4", "SYSLOG_IDENTIFIER": "logger",
+              "MESSAGE_ID": "0123456789abcdef0123456789abcdef", "_TRANSPORT": "journal", "_UID": "0"}
+    expect("sd_journal_send has its fields in the log", wanted.items() <= entry.items(), text)
+    code, text = machine.run("printf 'x%.0s' {1..300000} >/tmp/long; { echo MESSAGE=long; echo MARK=1; echo LONG=$(</tmp/long); }"
+                             " | logger --journald; journalctl -o cat --output-fields=LONG MARK=1 | { read -r a; echo ${#a}; }")
+    expect("one that is too large for a datagram too", text == "300000\n", text[:2000])
+    verify(machine, "Fedora's journalctl finds no fault in our files")
+    # The same questions to both. What comes in meanwhile is not asked for.
+    for question in ("-o cat -u stormdnf-repolist", "-o short-iso-precise -u 'sshd@*'", "-k -o short-monotonic -n 300",
+                     "-o cat -p warning -t kernel", "-o json-pretty FOO=bar", "-o export FOO=bar", "-o verbose FOO=bar",
+                     "-F _TRANSPORT"):
+        ours = machine.run(f"journalctl -q {question}")[1]
+        theirs = machine.run(f"{FEDORAS} -q {question}")[1]
+        if "json" in question:
+            same = json.loads(ours) == json.loads(theirs)
+        else:
+            same = sorted(ours.splitlines()) == sorted(theirs.splitlines())
+        expect(f"both say the same: journalctl {question}", same and ours != "", f"{ours[:3000]}\n-- Fedora's:\n{theirs[:3000]}")
+    ours, theirs = (machine.run(f"{name} --list-boots | cat")[1] for name in ("journalctl", FEDORAS))
+    same = [line.split()[:2] for line in ours.splitlines()] == [line.split()[:2] for line in theirs.splitlines()]
+    expect("both know the same boots", same and len(ours.splitlines()) == 2, ours + theirs)
+
+    # journald itself, with a /run of its own.
+    script = (
+        "mount -t tmpfs t /run; mkdir -p /run/log/journal /run/systemd/journal /run/systemd/journald.conf.d; "
+        "printf '[Journal]\\nReadKMsg=no\\nAudit=no\\nStorage=volatile\\n' >/run/systemd/journald.conf.d/a.conf; "
+        "/usr/libexec/systemd/systemd-journald 2>/dev/null & p=$!; sleep 2; "
+        "{ echo MESSAGE=from journald; echo THEIRS=1; } | logger --journald; "
+        "{ echo LONG=$(</tmp/long); echo MESSAGE=long; } | logger --journald; "
+        "sleep 1; kill $p; wait $p; cp -r /run/log/journal /tmp/theirs"
+    )
+    machine.run(f"unshare -m bash -c \"$(cat <<'S'\n{script}\nS\n)\"")
+    code, text = machine.run("journalctl -D /tmp/theirs -o cat THEIRS=1; "
+                             "journalctl -D /tmp/theirs -o cat --output-fields=LONG MESSAGE=long | { read -r a; echo ${#a}; }")
+    expect("our journalctl reads the files of Fedora's journald", text == "from journald\n300000\n", text[:2000])
+
+    print("-- the log server")
+    wait(lambda: server.has("native from logger"), 20, "message at the log server")
+    expect("it has the boot from the kernel's first line", server.has(" kernel - - - Linux version"), "\n".join(server.lines[:20]))
+    good = re.fullmatch(r"<12>1 2\S+Z boot-test logger \d+ - - native from logger", next(
+        line for line in server.lines if "native from logger" in line))
+    expect("its lines are RFC 5424", good is not None, [line for line in server.lines if "native" in line])
+
+
+def whole_system(machine, server):
     machine.log_in()
     state = finished(machine)
     failed = machine.run("systemctl list-units --failed")[1]
@@ -203,6 +293,8 @@ def whole_system(machine):
     )
     expect("limits of a control group", text == "33554432\n9\n", text)
 
+    the_journal(machine, server)
+
     print("-- another user")
     code, text = machine.run("systemctl start as-nobody || journalctl -u as-nobody; journalctl -o cat -t bash -u as-nobody")
     lines = text.splitlines()
@@ -223,6 +315,9 @@ def whole_system(machine):
     expect("it is back, and everything with it", state == "running", machine.run("systemctl --failed")[1])
     answer = machine.ssh("echo hello")
     expect("a login over SSH", answer.stdout == "hello\n", answer)
+    code, text = machine.run("ls /var/log/journal/*; journalctl -o cat FOO=bar")
+    expect("the log of the first one is set aside, and read", ".journal~" in text and "native from logger" in text, text)
+    verify(machine, "the files of the second one are good")
 
     machine.connection.sendall(b"systemctl reboot\n")
     expect("systemctl reboot ends the machine", machine.end(), machine.console())
@@ -230,7 +325,7 @@ def whole_system(machine):
     expect("rustysd stopped everything first", "init: reboot\n" in text and "rustysd ended with status 0x0\n" in text, text)
 
 
-def no_network(machine):
+def no_network(machine, _server):
     machine.log_in()
     state = finished(machine)
     expect("the system is degraded, and there is a login", state == "degraded", state)
@@ -248,11 +343,13 @@ def main():
     for name in ("kernel", "initramfs", "seed", "key", "sockets"):
         parser.add_argument(f"--{name}", required=True)
     options = parser.parse_args()
-    for name, append, checks in (("whole", "", whole_system), ("nonet", "nonet", no_network)):
+    server = LogServer()
+    log = f"stormpump.syslog=10.0.2.2:{server.port}"
+    for name, append, checks in (("whole", log, whole_system), ("nonet", "nonet", no_network)):
         print(f"== boot test: {name} ==", flush=True)
         machine = Machine(options, name, append)
         try:
-            checks(machine)
+            checks(machine, server)
         except (TimeoutError, OSError, subprocess.TimeoutExpired) as error:
             expect(f"{name}: to the end", False, f"{error}\n{machine.console()}")
         finally:

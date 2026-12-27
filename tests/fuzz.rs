@@ -5,7 +5,7 @@
 use rustysd::calendar::Calendar;
 use rustysd::config::UnitConfig;
 use rustysd::control::{Reply, Request};
-use rustysd::journal::Record;
+use rustysd::journal::{native, Config, Entry};
 use rustysd::{
     ini, install, journalctl, kmsg, names, specifiers, syslog, timespan, unitfile, words,
 };
@@ -217,7 +217,9 @@ fn times() {
 fn messages() {
     let seeds = [
         "<38>Dec 23 17:39:21 sshd[812]: Accepted publickey", "4,1234,5678901,-;eth0: link \\x41\n S=1\n",
-        "<13>me: text", "{\"t\":1,\"m\":2,\"p\":6,\"f\":3,\"i\":\"a\",\"pid\":7,\"u\":\"a.service\",\"tr\":\"stdout\",\"msg\":\"x\"}",
+        "<13>me: text",
+        "MESSAGE=x\nPRIORITY=6\nSYSLOG_IDENTIFIER=a\n_SOURCE_REALTIME_TIMESTAMP=17\nA=\n\nB=1\n",
+        "MESSAGE\n\u{5}\0\0\0\0\0\0\0a\nb=c\n_PID=7\nPRIORITY=99\n",
         "{\"verb\":\"start\",\"units\":[\"a\"],\"no_block\":true,\"signal\":15}",
     ];
     fuzz(60_000, &seeds, |text| {
@@ -225,15 +227,23 @@ fn messages() {
         let _ = kmsg::parse(text);
         let _ = serde_json::from_str::<Request>(text);
         let _ = serde_json::from_str::<Reply>(text);
-        if let Ok(record) = serde_json::from_str::<Record>(text) {
-            for name in ["short", "short-iso", "short-full", "json"] {
+        let mut messages = native::parse(text.as_bytes());
+        // Files may have what no program may say.
+        messages.push(text.lines().map(|line| line.as_bytes().to_vec()).collect());
+        for fields in messages {
+            let entry = Entry {
+                fields: fields.into_iter().map(std::rc::Rc::new).collect(),
+                ..Entry::default()
+            };
+            let _ = entry.concerns(&|unit| unit == "a");
+            for name in ["short", "short-iso", "short-full", "json", "verbose", "export"] {
                 let format = journalctl::Format {
                     name,
                     utc: true,
                     hostname: "h",
                     colors: true,
                 };
-                let _ = journalctl::format(&record, &format);
+                let _ = journalctl::format(&entry, &format);
             }
         }
     });
@@ -278,4 +288,20 @@ fn words_and_names() {
         }
         let _ = specifiers::expand(text, &names);
     });
+}
+
+#[test]
+fn settings_of_the_log() {
+    let root = std::env::temp_dir().join(format!("rsd-{}", rustysd::sys::random_id()));
+    let path = root.join("etc/systemd/journald.conf");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let seeds = [
+        "[Journal]\nStorage=persistent\nCompress=1K\nSystemMaxUse=1.5G\nMaxFileSec=1month\n",
+        "[Journal]\nLineMax=48K\nTTYPath=/dev/console\nMaxLevelStore=debug\nRateLimitBurst=9\n",
+    ];
+    fuzz(3_000, &seeds, |text| {
+        std::fs::write(&path, text).unwrap();
+        let _ = Config::load(&root, text);
+    });
+    std::fs::remove_dir_all(root).unwrap();
 }

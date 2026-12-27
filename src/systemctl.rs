@@ -859,6 +859,8 @@ fn status(options: &Options, out: &mut String) -> Outcome {
     let paths = paths();
     let boot = clock::boot_id(&client::runtime_directory());
     let hostname = sys::hostname();
+    let machine = journal::machine_id(&client::runtime_directory());
+    let logs = journal::directories(&journalctl::places(), Some(&machine));
     let mut worst = 0;
     let mut missing = Vec::new();
     let mut first = true;
@@ -880,7 +882,7 @@ fn status(options: &Options, out: &mut String) -> Outcome {
             clock::realtime(),
         ));
         if options.lines > 0 {
-            let lines = journal::tail(&journalctl::directories(), &boot, &unit.name, options.lines);
+            let lines = journal::tail(&logs, &boot, &unit.name, options.lines);
             let style = Format {
                 name: &options.output,
                 utc: false,

@@ -12,7 +12,8 @@ pub const LONGEST: usize = 256 * 1024;
 pub struct Request {
     /// `start`, `stop`, `restart`, `try-restart`, `reload`, `reload-or-restart`,
     /// `try-reload-or-restart`, `isolate`, `status`, `list`, `kill`,
-    /// `reset-failed`, `daemon-reload` or `manager`.
+    /// `reset-failed`, `daemon-reload`, `manager`, `log-flush`, `log-rotate` or
+    /// `log-sync`.
     pub verb: String,
     pub units: Vec<String>,
     /// Do not wait for the jobs.
