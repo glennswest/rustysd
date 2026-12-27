@@ -366,7 +366,7 @@ def no_network(machine, _server):
 def power_button(machine, _server):
     machine.log_in()
     finished(machine)
-    text = machine.run("journalctl -o cat -t rustysd | grep 'power key'; cat /proc/bus/input/devices")[1]
+    text = machine.run("journalctl -o cat -t rustysd | cat; cat /proc/bus/input/devices")[1]
     print(text)
     expect("the power button is watched", re.search(r"Watching the power key on /dev/input/event\d+ \(Power Button\)", text), text)
     begin = time.monotonic()
