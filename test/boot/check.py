@@ -193,9 +193,18 @@ def verify(machine, what):
     expect(what, code == 0 and good, text)
 
 
+def stored(machine, match):
+    """Wait for a message: logger ends when it is sent, and not when it is in the log."""
+    begin = time.monotonic()
+    wait(lambda: machine.run(f"journalctl -q -o cat {match}")[1] != "", 20, f"{match} in the log")
+    print(f"     {match} is there after {time.monotonic() - begin:.1f} s")
+
+
 def the_journal(machine, server):
     print("-- the journal, ours and Fedora's")
-    code, text = machine.run(f"{NATIVE}journalctl -o json FOO=bar")
+    machine.run(NATIVE)
+    stored(machine, "FOO=bar")
+    code, text = machine.run("journalctl -o json FOO=bar")
     print(text)
     try:
         entry = json.loads(text)
@@ -204,8 +213,10 @@ def the_journal(machine, server):
     wanted = {"MESSAGE": "native from logger", "PRIORITY": "4", "SYSLOG_IDENTIFIER": "logger",
               "MESSAGE_ID": "0123456789abcdef0123456789abcdef", "_TRANSPORT": "journal", "_UID": "0"}
     expect("sd_journal_send has its fields in the log", wanted.items() <= entry.items(), text)
-    code, text = machine.run("printf 'x%.0s' {1..300000} >/tmp/long; { echo MESSAGE=long; echo MARK=1; echo LONG=$(</tmp/long); }"
-                             " | logger --journald; journalctl -o cat --output-fields=LONG MARK=1 | { read -r a; echo ${#a}; }")
+    machine.run("printf 'x%.0s' {1..300000} >/tmp/long;"
+                " { echo MESSAGE=long; echo MARK=1; echo LONG=$(</tmp/long); } | logger --journald")
+    stored(machine, "MARK=1")
+    code, text = machine.run("journalctl -o cat --output-fields=LONG MARK=1 | { read -r a; echo ${#a}; }")
     expect("one that is too large for a datagram too", text == "300000\n", text[:2000])
     verify(machine, "Fedora's journalctl finds no fault in our files")
     # The same questions to both. What comes in meanwhile is not asked for.
