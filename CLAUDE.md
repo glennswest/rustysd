@@ -53,18 +53,20 @@ Left on Lite, not ours: SSH by socket activation (stormshell-admin#69, stormcos-
 - [ ] #10: a restarted rustysd ends what the earlier one left and waits for it, also without
       `/proc/PID/environ`. In master; open until the run on StormKernel (stormcos-lite#44) passes.
 
-Next, each when it is handed over (all absent now):
+Next, each when it is handed over (absent where there is no mark):
 
 - [ ] #2: sandboxing. #3: `.path` units.
-- [ ] #4: systemd's journal: protocol, files, `journald.conf`, forwarding, a log server
-      ([docs/journal.md](docs/journal.md)). Written; open until the build and the boot test pass.
-      Lite makes `/var/log/journal` at install (stormcos-lite#80).
+- [x] #4: systemd's journal: protocol, files, `journald.conf`, forwarding, a log server
+      ([docs/journal.md](docs/journal.md)), checked against Fedora's journald and `journalctl` 258 in
+      the boot test. Lite makes `/var/log/journal` at install (stormcos-lite#80).
 - [ ] #5: `.mount`, `.automount`, `.swap`, network file systems. Lite's PID 1 mounts `/etc/fstab`;
       who does it in the end is to be settled there.
 - [ ] #6: `systemd-tmpfiles`, `hostnamectl` and the like, `systemd-analyze`, `rsdctl`.
 
 ## Lessons
 
+- `journalctl` colours its output on a serial console: compare it with that of another through `| cat`.
+- systemd 258 shows a kernel message with the time at which it was stored, ours with the kernel's own.
 - StormKernel has no `/proc/PID/environ` (at e67ca85f), so `INVOCATION_ID` finds nothing there.
 - A killed process loses its memory, and so its `environ`, before it closes its files.
   Wait for the PID, not for a search that comes back empty.
