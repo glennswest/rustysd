@@ -70,8 +70,15 @@ pub fn load(root: &Path) -> (Option<&'static str>, Vec<String>) {
                     action = None;
                     continue;
                 }
-                "kexec" | "suspend" | "hibernate" | "hybrid-sleep" | "suspend-then-hibernate"
-                | "sleep" | "factory-reset" | "lock" | "secure-attention-key" => {
+                "kexec"
+                | "suspend"
+                | "hibernate"
+                | "hybrid-sleep"
+                | "suspend-then-hibernate"
+                | "sleep"
+                | "factory-reset"
+                | "lock"
+                | "secure-attention-key" => {
                     // Whoever wants this does not want the end of the system.
                     action = None;
                     format!("HandlePowerKey={value} is not supported. The key does nothing.")
@@ -218,8 +225,9 @@ fn open(path: &Path) -> io::Result<Option<File>> {
         .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)?;
     // A kernel that does not say which keys there are still tells when one is pressed.
-    let suitable = sys::keys_of(file.as_raw_fd())
-        .map_or(true, |keys| has_key(&keys, KEY_POWER) || has_key(&keys, KEY_POWER2));
+    let suitable = sys::keys_of(file.as_raw_fd()).map_or(true, |keys| {
+        has_key(&keys, KEY_POWER) || has_key(&keys, KEY_POWER2)
+    });
     Ok(suitable.then_some(file))
 }
 
@@ -320,7 +328,11 @@ mod tests {
         let drop_ins = root.join("etc/systemd/logind.conf.d");
         fs::create_dir_all(&drop_ins).unwrap();
         let main = root.join("etc/systemd/logind.conf");
-        fs::write(&main, "[Login]\n#HandlePowerKey=halt\nKillUserProcesses=no\n").unwrap();
+        fs::write(
+            &main,
+            "[Login]\n#HandlePowerKey=halt\nKillUserProcesses=no\n",
+        )
+        .unwrap();
         assert_eq!(load(&root), (Some("poweroff"), Vec::new()));
         for (value, action, problems) in [
             ("ignore", None, 0),
