@@ -321,7 +321,10 @@ pub fn fields(pid: i32) -> Option<Vec<Vec<u8>>> {
     }
     if let Some(set) = word("CapEff:") {
         let set = set.trim_start_matches('0');
-        found.push(field("_CAP_EFFECTIVE", if set.is_empty() { "0" } else { set }));
+        found.push(field(
+            "_CAP_EFFECTIVE",
+            if set.is_empty() { "0" } else { set },
+        ));
     }
     let name = command_name(pid);
     if !name.is_empty() {

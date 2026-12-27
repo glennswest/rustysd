@@ -862,7 +862,10 @@ fn messages_with_fields() {
     assert_eq!(count(&system), 2);
     let removed = system.output("journalctl", &["--vacuum-files=1"]);
     assert_eq!(removed.code, 0);
-    assert!(removed.err.contains("Deleted archived journal "), "{removed:?}");
+    assert!(
+        removed.err.contains("Deleted archived journal "),
+        "{removed:?}"
+    );
     assert_eq!(count(&system), 1);
     for request in ["--sync", "--flush"] {
         assert_eq!(system.output("journalctl", &[request]).code, 0, "{request}");
@@ -890,7 +893,10 @@ fn settings_of_journald_conf() {
     std::thread::sleep(Duration::from_millis(1100));
     system.ok("start a");
     let log = system.log("-u a");
-    assert!(log.contains("Suppressed 71 messages from a.service"), "{log}");
+    assert!(
+        log.contains("Suppressed 71 messages from a.service"),
+        "{log}"
+    );
     assert!(!log.contains("debug"));
 }
 

@@ -219,7 +219,11 @@ fn where_the_storage_says() {
         });
         for name in ["var", "run"] {
             let found = messages(reader(&base.join(name)));
-            let wanted: &[&str] = if expected == Some(name) { &["one"] } else { &[] };
+            let wanted: &[&str] = if expected == Some(name) {
+                &["one"]
+            } else {
+                &[]
+            };
             assert_eq!(found, wanted, "{storage:?} {name}");
         }
         fs::remove_dir_all(base).unwrap();
@@ -248,7 +252,8 @@ fn write_many(base: &Path, boot: &str, count: usize, largest: Option<u64>) {
         one.level = (number % 8) as u8;
         one.unit = format!("u{}.service", number % 3);
         one.pid = number as i32 + 1;
-        one.fields.push(field("CODE_LINE", (number % 50).to_string()));
+        one.fields
+            .push(field("CODE_LINE", (number % 50).to_string()));
         if number % 100 == 0 {
             one.fields.push(field("LONG", "long text ".repeat(500)));
             one.fields.push(field("BINARY", [0, 1, 0xff, b'\n', b'=']));
@@ -274,7 +279,10 @@ fn fedoras_journalctl_reads_our_files() {
     assert_eq!(files.len(), 2);
     for entry in reader(&base).step_by(100) {
         assert_eq!(entry.text("LONG").unwrap().len(), 5000);
-        assert_eq!(entry.values("BINARY").next().unwrap(), [0, 1, 0xff, b'\n', b'=']);
+        assert_eq!(
+            entry.values("BINARY").next().unwrap(),
+            [0, 1, 0xff, b'\n', b'=']
+        );
         assert_eq!(entry.values("TWICE").count(), 2);
     }
     let Some(verified) = fedoras(&["--verify"], &files) else {
@@ -370,7 +378,9 @@ fn a_damaged_file_costs_what_is_damaged() {
     for round in 0..1500 {
         let mut bad = good.clone();
         for _ in 0..=round % 5 {
-            number = number.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            number = number
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
             // Most of the file is empty; the header and the objects are of interest.
             let area = if round % 3 == 0 { 272 } else { bad.len() };
             let at = (number >> 20) as usize % area;
@@ -425,7 +435,10 @@ fn what_is_shown_of_the_time() {
         entry.times()
     };
     // The kernel said it 0.3 s before it was stored.
-    assert_eq!(add("_SOURCE_MONOTONIC_TIMESTAMP", "200000"), (700_000, 200_000));
+    assert_eq!(
+        add("_SOURCE_MONOTONIC_TIMESTAMP", "200000"),
+        (700_000, 200_000)
+    );
     assert_eq!(add("_SOURCE_REALTIME_TIMESTAMP", "999"), (999, 200_000));
 }
 
@@ -441,7 +454,13 @@ fn whose_word_counts() {
     let about = |fields: &[(&str, &str)]| entry(fields).concerns(&|unit| unit == "a.service");
     assert!(about(&[("_SYSTEMD_UNIT", "a.service")]));
     assert!(about(&[("UNIT", "a.service"), ("_TRANSPORT", "driver")]));
-    assert!(about(&[("OBJECT_SYSTEMD_UNIT", "a.service"), ("_UID", "0")]));
-    assert!(!about(&[("OBJECT_SYSTEMD_UNIT", "a.service"), ("_UID", "7")]));
+    assert!(about(&[
+        ("OBJECT_SYSTEMD_UNIT", "a.service"),
+        ("_UID", "0")
+    ]));
+    assert!(!about(&[
+        ("OBJECT_SYSTEMD_UNIT", "a.service"),
+        ("_UID", "7")
+    ]));
     assert!(!about(&[("UNIT", "a.service"), ("_TRANSPORT", "journal")]));
 }

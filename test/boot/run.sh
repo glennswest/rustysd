@@ -35,7 +35,7 @@ echo "== boot test on Linux $release, $(rpm -q openssh-server 2>/dev/null || ech
 components=$work/components/bin
 
 tree=$work/root
-mkdir -p "$tree"/var/log/journal
+mkdir -p "$tree"/var/{log/journal,tmp}
 mkdir -p "$tree"/{etc/ssh,etc/yum.repos.d,etc/sysconfig,proc,sys,dev,run,tmp,root,modules,usr/bin,usr/lib64,usr/local/sbin} \
   "$tree"/usr/{libexec/openssh,share/empty.sshd} "$tree"/{var/lib,var/log,etc/systemd/system,usr/lib/systemd/system}
 ln -s usr/bin "$tree/bin"

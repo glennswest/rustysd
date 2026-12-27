@@ -171,7 +171,7 @@ X
 def verify(machine, what):
     """Fedora's journalctl checks every file of the log."""
     code, text = machine.run(
-        f"for f in /var/log/journal/*/*.journal; do {FEDORAS} --verify --file $f 2>&1; done; ls -l /var/log/journal/*"
+        f"for f in /var/log/journal/*/*.journal; do {FEDORAS} --verify --file $f 2>&1; done | cat; ls -l /var/log/journal/*"
     )
     good = "PASS: /var/log/journal/" in text and "FAIL" not in text
     expect(what, code == 0 and good, text)
@@ -193,11 +193,11 @@ def the_journal(machine, server):
     expect("one that is too large for a datagram too", text == "300000\n", text[:2000])
     verify(machine, "Fedora's journalctl finds no fault in our files")
     # The same questions to both. What comes in meanwhile is not asked for.
-    for question in ("-o cat -u stormdnf-repolist", "-o short-iso-precise -u 'sshd@*'", "-k -o short-monotonic -n 300",
+    for question in ("-o cat -u stormdnf-repolist", "-o short-iso-precise -u 'sshd@*'", "-k -o cat -n 300",
                      "-o cat -p warning -t kernel", "-o json-pretty FOO=bar", "-o export FOO=bar", "-o verbose FOO=bar",
                      "-F _TRANSPORT"):
-        ours = machine.run(f"journalctl -q {question}")[1]
-        theirs = machine.run(f"{FEDORAS} -q {question}")[1]
+        ours = machine.run(f"journalctl -q {question} | cat")[1]
+        theirs = machine.run(f"{FEDORAS} -q {question} | cat")[1]
         if "json" in question:
             same = json.loads(ours) == json.loads(theirs)
         else:

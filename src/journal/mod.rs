@@ -109,7 +109,11 @@ pub fn machine_id(runtime: &Path) -> Id {
             .filter(|id| *id != Id::default())
     };
     let kept = runtime.join("machine-id");
-    let known = [Path::new("/etc/machine-id"), Path::new("/run/machine-id"), &kept];
+    let known = [
+        Path::new("/etc/machine-id"),
+        Path::new("/run/machine-id"),
+        &kept,
+    ];
     if let Some(id) = known.into_iter().find_map(from) {
         return id;
     }

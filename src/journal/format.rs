@@ -370,7 +370,9 @@ mod tests {
         }
         let mut number = 1u64;
         let mut noise = || {
-            number = number.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            number = number
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
             (number >> 33) as u8
         };
         let bytes: Vec<u8> = (0..5000).map(|_| noise()).collect();

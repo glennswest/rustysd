@@ -102,7 +102,11 @@ mod tests {
     fn what_nobody_may_say() {
         let text = b"_PID=1\n1A=x\na=x\n=x\n.CONTROL=1\n#x=1\nA B=1\nGOOD=1\n";
         assert_eq!(texts(text), [["GOOD=1"]]);
-        for bad in [&b"A=1\nMESSAGE"[..], b"A=1\nMESSAGE\n", b"A=1\nMESSAGE\n\xff\xff\xff\xff\xff\xff\xff\xffabc\n"] {
+        for bad in [
+            &b"A=1\nMESSAGE"[..],
+            b"A=1\nMESSAGE\n",
+            b"A=1\nMESSAGE\n\xff\xff\xff\xff\xff\xff\xff\xffabc\n",
+        ] {
             assert_eq!(texts(bad), [["A=1"]]);
         }
         assert!(parse(b"").is_empty());

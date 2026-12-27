@@ -107,5 +107,8 @@ server is told how many.
 `--vacuum-files`, `--vacuum-time`, `--rotate`, `--flush`, `--sync`, `--disk-usage`,
 `-D DIR`, `--file=PATH`, `-m`, `-F FIELD`, `--cursor`, `--after-cursor`.
 
+For a message of the kernel, `journalctl` shows when the kernel said it, as `dmesg` does.
+That of systemd 258 shows when it was stored. Both times are in the file.
+
 Fedora's `journalctl` reads our files too, but `--rotate`, `--flush` and `--sync` of it ask
 journald, which is not there.

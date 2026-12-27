@@ -269,7 +269,11 @@ impl Config {
             }
             "RateLimitBurst" => {
                 let burst = value.parse().ok();
-                let burst = if empty { Some(default.rate_burst) } else { burst };
+                let burst = if empty {
+                    Some(default.rate_burst)
+                } else {
+                    burst
+                };
                 store(&mut self.rate_burst, burst)
             }
             "ForwardToSyslog" => flag(&mut self.to_syslog, default.to_syslog),
@@ -415,10 +419,19 @@ mod tests {
     fn files_and_the_command_line() {
         let root = std::env::temp_dir().join(format!("rsd-{}", crate::sys::random_id()));
         for (name, text) in [
-            ("usr/lib/systemd/journald.conf", "SystemMaxFiles=1\nLineMax=80"),
+            (
+                "usr/lib/systemd/journald.conf",
+                "SystemMaxFiles=1\nLineMax=80",
+            ),
             ("etc/systemd/journald.conf", "SystemMaxFiles=2"),
-            ("usr/lib/systemd/journald.conf.d/b.conf", "RuntimeMaxFiles=5"),
-            ("usr/lib/systemd/journald.conf.d/a.conf", "RuntimeMaxFiles=6"),
+            (
+                "usr/lib/systemd/journald.conf.d/b.conf",
+                "RuntimeMaxFiles=5",
+            ),
+            (
+                "usr/lib/systemd/journald.conf.d/a.conf",
+                "RuntimeMaxFiles=6",
+            ),
             ("run/systemd/journald.conf.d/b.conf", "RuntimeMaxFiles=8"),
         ] {
             let path = root.join(name);

@@ -400,10 +400,7 @@ fn parse(args: &[String], now: u64) -> Result<Options, String> {
                 let text = format!("journalctl (rustysd {})\n", env!("CARGO_PKG_VERSION"));
                 options.print = Some(text);
             }
-            (
-                "--no-pager" | "--all" | "--full" | "--catalog" | "--no-tail" | "--system",
-                None,
-            ) => {
+            ("--no-pager" | "--all" | "--full" | "--catalog" | "--no-tail" | "--system", None) => {
                 if name == "--no-tail" {
                     options.lines = None;
                 }
@@ -453,8 +450,11 @@ fn is_unit(wanted: &str, unit: &str) -> bool {
 
 impl Options {
     fn wants(&self, entry: &Entry) -> bool {
-        let in_range =
-            |(from, to): (u8, u8)| entry.level().is_some_and(|level| (from..=to).contains(&level));
+        let in_range = |(from, to): (u8, u8)| {
+            entry
+                .level()
+                .is_some_and(|level| (from..=to).contains(&level))
+        };
         let has = |name: &str, wanted: &dyn Fn(&[u8]) -> bool| entry.values(name).any(wanted);
         let is_after = |cursor: &Cursor, least| cursor.compare(entry) >= least;
         (self.units.is_empty()
@@ -516,8 +516,11 @@ pub struct Format<'a> {
 
 /// Whether a terminal shows this text as it is.
 fn is_printable(value: &[u8]) -> bool {
-    std::str::from_utf8(value)
-        .is_ok_and(|text| !text.chars().any(|c| c.is_control() && c != '\n' && c != '\t'))
+    std::str::from_utf8(value).is_ok_and(|text| {
+        !text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
+    })
 }
 
 /// Text, or its bytes as numbers if it is none, as systemd has it.
@@ -655,11 +658,7 @@ pub fn format(entry: &Entry, format: &Format) -> String {
         "short-iso-precise" => format!("{day}T{clock}.{micro:06}{zone}"),
         "short-precise" => format!("{short}.{micro:06}"),
         "short-full" => format!("{} {day} {clock} {}", date.weekday_name(), date.zone),
-        "short-monotonic" => format!(
-            "[{:>5}.{:06}]",
-            monotonic / SECOND,
-            monotonic % SECOND
-        ),
+        "short-monotonic" => format!("[{:>5}.{:06}]", monotonic / SECOND, monotonic % SECOND),
         "short-unix" => format!("{}.{micro:06}", realtime / SECOND),
         _ => short,
     };
@@ -796,7 +795,8 @@ pub fn main(args: &[String]) -> u8 {
 
 /// Say which files cannot be read.
 fn explain(reader: &Reader) {
-    let denied = |(_, error): &(PathBuf, io::Error)| error.kind() == io::ErrorKind::PermissionDenied;
+    let denied =
+        |(_, error): &(PathBuf, io::Error)| error.kind() == io::ErrorKind::PermissionDenied;
     if reader.problems.iter().any(denied) {
         eprintln!("Hint: You are currently not seeing messages from the system.");
         eprintln!("      Members of the group 'systemd-journal' can see all messages.");
@@ -1090,7 +1090,10 @@ mod tests {
         assert_eq!(options("_PID=1 MY_OWN=2").fields.len(), 2);
         assert_eq!(options("--vacuum-size 1M").vacuum_size, Some(1 << 20));
         assert_eq!(options("-D /x -F _PID").directory, Some("/x".into()));
-        assert_eq!(options("--rotate --sync").requests, ["log-rotate", "log-sync"]);
+        assert_eq!(
+            options("--rotate --sync").requests,
+            ["log-rotate", "log-sync"]
+        );
         for bad in [
             "--nope",
             "-Z",
@@ -1183,8 +1186,14 @@ mod tests {
             ("-S @1798069161", true),
             ("-U @1798069161", false),
             ("--cursor=s=00000000000000000000000000000000;i=7;t=0", true),
-            ("--after-cursor=s=00000000000000000000000000000000;i=7;t=0", false),
-            ("--after-cursor=s=00000000000000000000000000000000;i=6;t=0", true),
+            (
+                "--after-cursor=s=00000000000000000000000000000000;i=7;t=0",
+                false,
+            ),
+            (
+                "--after-cursor=s=00000000000000000000000000000000;i=6;t=0",
+                true,
+            ),
             // A place in another row of files: the time counts.
             ("--after-cursor=s=1;i=1;t=1", true),
         ] {
@@ -1249,7 +1258,10 @@ mod tests {
         let start = "Wed 2026-12-23 23:39:21.000000 UTC [s=00000000000000000000000000000000;i=7;\
                      b=0123456789abcdef0123456789abcdef;m=4c4bbb;t=";
         assert!(text.starts_with(start), "{text}");
-        assert!(text.contains("\n    MESSAGE=two\n            lines\n"), "{text}");
+        assert!(
+            text.contains("\n    MESSAGE=two\n            lines\n"),
+            "{text}"
+        );
         assert!(text.contains("\n    TWICE=[2B blob data]\n"), "{text}");
         let value: serde_json::Value = serde_json::from_str(&print(&one, "json")).unwrap();
         assert_eq!(value["TWICE"], serde_json::json!(["1", [1, 2]]));
@@ -1260,6 +1272,7 @@ mod tests {
         let kernel = Record {
             pid: 0,
             identifier: "kernel".into(),
+            message: "Hi".into(),
             ..one
         };
         assert_eq!(print(&kernel, "short"), "Dec 23 23:39:21 host kernel: Hi");
@@ -1310,11 +1323,19 @@ mod tests {
         assert_eq!(run("-F NUMBER"), "0\n1\n");
         assert_eq!(run("-o cat NUMBER=1 --output-fields=NUMBER -n 1"), "1\n");
         let shown = run("-o cat -n +4 --show-cursor");
-        let cursor = shown.lines().last().unwrap().strip_prefix("-- cursor: ").unwrap();
+        let cursor = shown
+            .lines()
+            .last()
+            .unwrap()
+            .strip_prefix("-- cursor: ")
+            .unwrap();
         assert_eq!(run(&format!("-o cat --after-cursor={cursor}")), "b1\nc1\n");
         let directory = directories[0].display();
         assert_eq!(run(&format!("-o cat -b -D {directory}")), "a1\nb1\nc1\n");
-        assert_eq!(run(&format!("-o cat -n 1 --file={directory}/system.journal")), "c1\n");
+        assert_eq!(
+            run(&format!("-o cat -n 1 --file={directory}/system.journal")),
+            "c1\n"
+        );
         std::fs::remove_dir_all(base).unwrap();
     }
 }

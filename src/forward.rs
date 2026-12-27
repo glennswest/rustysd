@@ -209,7 +209,10 @@ impl Server {
     /// None if this is not `HOST[:PORT]`.
     pub fn new(text: &str) -> Option<Server> {
         let (host, port) = split_address(text)?;
-        let address = host.parse().ok().map(|ip: IpAddr| SocketAddr::new(ip, port));
+        let address = host
+            .parse()
+            .ok()
+            .map(|ip: IpAddr| SocketAddr::new(ip, port));
         Some(Server {
             host,
             port,

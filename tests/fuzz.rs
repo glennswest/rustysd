@@ -216,7 +216,8 @@ fn times() {
 #[test]
 fn messages() {
     let seeds = [
-        "<38>Dec 23 17:39:21 sshd[812]: Accepted publickey", "4,1234,5678901,-;eth0: link \\x41\n S=1\n",
+        "<38>Dec 23 17:39:21 sshd[812]: Accepted publickey",
+        "4,1234,5678901,-;eth0: link \\x41\n S=1\n",
         "<13>me: text",
         "MESSAGE=x\nPRIORITY=6\nSYSLOG_IDENTIFIER=a\n_SOURCE_REALTIME_TIMESTAMP=17\nA=\n\nB=1\n",
         "MESSAGE\n\u{5}\0\0\0\0\0\0\0a\nb=c\n_PID=7\nPRIORITY=99\n",
@@ -236,7 +237,14 @@ fn messages() {
                 ..Entry::default()
             };
             let _ = entry.concerns(&|unit| unit == "a");
-            for name in ["short", "short-iso", "short-full", "json", "verbose", "export"] {
+            for name in [
+                "short",
+                "short-iso",
+                "short-full",
+                "json",
+                "verbose",
+                "export",
+            ] {
                 let format = journalctl::Format {
                     name,
                     utc: true,

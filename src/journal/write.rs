@@ -4,7 +4,7 @@
 use super::append::{Appender, Shape, SMALLEST};
 use super::conf::{Config, Sizes, Storage};
 use super::format::{self, Id};
-use super::{directories, files_in, field, machine_id, Message, Query, Reader, Record};
+use super::{directories, field, files_in, machine_id, Message, Query, Reader, Record};
 use crate::clock::{self, SECOND};
 use crate::sys;
 use std::collections::VecDeque;
@@ -266,7 +266,10 @@ impl Writer {
         if let Some((whole, free)) = disk {
             let missing = self.limits.keep_free.saturating_sub(free);
             if missing > 0 {
-                let all: u64 = files_in(&self.directory).iter().map(|path| used(path)).sum();
+                let all: u64 = files_in(&self.directory)
+                    .iter()
+                    .map(|path| used(path))
+                    .sum();
                 // As systemd has it, a full disk leaves the log a fiftieth, or 16 MiB.
                 let least = (whole / 50).clamp(1 << 20, 16 << 20);
                 size = size.min(all.saturating_sub(missing).max(least));

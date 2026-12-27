@@ -365,8 +365,7 @@ impl Manager {
         if known.is_none_or(|time| time + SECOND <= now) {
             match cgroup::fields(pid) {
                 Some(fields) => {
-                    self.facts
-                        .retain(|_, (time, _)| *time + 5 * SECOND > now);
+                    self.facts.retain(|_, (time, _)| *time + 5 * SECOND > now);
                     self.facts.insert(pid, (now, fields));
                 }
                 None if known.is_some_and(|time| time + 5 * SECOND <= now) => {
@@ -402,8 +401,7 @@ impl Manager {
         };
         let now = clock::monotonic();
         if self.rates.len() > 1000 {
-            self.rates
-                .retain(|_, (since, _)| *since + interval > now);
+            self.rates.retain(|_, (since, _)| *since + interval > now);
         }
         let (since, count) = self.rates.entry(who.clone()).or_insert((now, 0));
         let mut lost = 0;

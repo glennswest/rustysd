@@ -70,12 +70,19 @@ impl Entry {
         let source = self
             .number("_SOURCE_BOOTTIME_TIMESTAMP")
             .or_else(|| self.number("_SOURCE_MONOTONIC_TIMESTAMP"));
-        let monotonic = source.unwrap_or(self.monotonic);
-        let realtime = self.number("_SOURCE_REALTIME_TIMESTAMP").unwrap_or_else(|| {
-            let before = self.monotonic.saturating_sub(monotonic);
-            self.realtime.saturating_sub(before)
-        });
-        (realtime, monotonic)
+        // With one of the two, the other is as much earlier.
+        match (self.number("_SOURCE_REALTIME_TIMESTAMP"), source) {
+            (Some(realtime), Some(monotonic)) => (realtime, monotonic),
+            (Some(realtime), None) => {
+                let before = self.realtime.saturating_sub(realtime);
+                (realtime, self.monotonic.saturating_sub(before))
+            }
+            (None, Some(monotonic)) => {
+                let before = self.monotonic.saturating_sub(monotonic);
+                (self.realtime.saturating_sub(before), monotonic)
+            }
+            (None, None) => (self.realtime, self.monotonic),
+        }
     }
 
     /// Whether `test` is true for the unit that said this, or that it is about. Only
@@ -247,7 +254,7 @@ impl JournalFile {
     /// The size of an object, if it is there and of this kind.
     fn object(&mut self, at: u64, kind: u8) -> Option<(u64, u8)> {
         // The oldest header has 208 bytes.
-        if at < 208 || at % 8 != 0 {
+        if at < 208 || !at.is_multiple_of(8) {
             return None;
         }
         let bytes = self.read(at, format::OBJECT_HEADER)?;
@@ -410,6 +417,9 @@ fn value_of(field: &[u8]) -> &[u8] {
         .unwrap_or_default()
 }
 
+/// Whether a unit is one of those that are asked for.
+pub type UnitTest = Box<dyn Fn(&str) -> bool>;
+
 /// Which files, and which messages are worth a look. Files that have none of them are
 /// passed over without being read.
 #[derive(Default)]
@@ -418,7 +428,7 @@ pub struct Query {
     pub since: Option<u64>,
     pub until: Option<u64>,
     /// For the unit, as `Entry::concerns` has it.
-    pub unit: Option<Box<dyn Fn(&str) -> bool>>,
+    pub unit: Option<UnitTest>,
     /// The newest first.
     pub reverse: bool,
 }
