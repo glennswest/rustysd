@@ -40,7 +40,7 @@ PID 1 may have signals blocked to wait for them; rustysd clears the mask it inhe
 ## Signals to PID 1
 
 `systemctl` sends what it would send to systemd. The numbers are those of glibc, where
-`SIGRTMIN` is 34. **musl's `SIGRTMIN` is 35**, so a static init must use the numbers.
+`SIGRTMIN` is 34. rustysd sends them too, when the power button is pressed. **musl's `SIGRTMIN` is 35**, so a static init must use the numbers.
 
 | Command | Signal | Number |
 |---|---|---|
@@ -51,6 +51,17 @@ PID 1 may have signals blocked to wait for them; rustysd clears the mask it inhe
 PID 1 then sends `SIGTERM` to rustysd, waits for its end, unmounts, and calls `reboot(2)`.
 If rustysd has no `SIGTERM` after 5 s, `systemctl` says that PID 1 did nothing;
 `--force` calls `reboot(2)` itself, and nothing is stopped first.
+
+## The power button
+
+rustysd watches every device in `/dev/input` that has `KEY_POWER`, as systemd-logind does,
+and looks every 5 s for new ones. A press sends PID 1 the signal of `systemctl poweroff`,
+so PID 1 has nothing of its own to do for it but to load the drivers.
+
+`HandlePowerKey=` in `logind.conf` or `logind.conf.d/*.conf` can be `poweroff` (the default),
+`reboot`, `halt` or `ignore`. It is read at the start of rustysd. Another action of systemd
+(`suspend`, `lock`) is not supported: the log says so, and the key does nothing. The other
+settings of `logind.conf` are not read. `--no-power-key` leaves the devices alone.
 
 ## Files
 

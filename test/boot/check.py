@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The checks of the boot test (run.sh): two boots, looked at over SSH and from the
+"""The checks of the boot test (run.sh): three boots, looked at over SSH and from the
 login on the second serial port."""
 
 import argparse
@@ -28,11 +28,13 @@ class Machine:
         self.port = free_port()
         self.log = f"{options.sockets}/{name}.log"
         self.login = f"{options.sockets}/{name}"
+        self.monitor = f"{options.sockets}/{name}.qmp"
         card = f"user,id=a,hostfwd=tcp:127.0.0.1:{self.port}-10.0.2.20:22"
         command = [
             "timeout", "400", "qemu-system-x86_64", "-machine", "q35,accel=kvm:tcg", "-cpu", "max",
             "-m", "1024", "-no-reboot", "-display", "none", "-monitor", "none",
             "-serial", f"file:{self.log}", "-serial", f"unix:{self.login},server=on,wait=off",
+            "-qmp", f"unix:{self.monitor},server=on,wait=off",
             "-kernel", options.kernel, "-initrd", options.initramfs,
             "-append", f"console=ttyS0 quiet panic=-1 selinux=0 {append}",
             "-drive", f"file={options.seed},media=cdrom,readonly=on,format=raw",
@@ -102,6 +104,20 @@ class Machine:
             ],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False,
         )
+
+    def press_power_button(self):
+        """The ACPI power button, as that of a front panel or a BMC."""
+        with socket.socket(socket.AF_UNIX) as monitor:
+            monitor.settimeout(20)
+            monitor.connect(self.monitor)
+            with monitor.makefile("rw") as stream:
+                stream.readline()
+                for command in ("qmp_capabilities", "system_powerdown"):
+                    stream.write(json.dumps({"execute": command}) + "\n")
+                    stream.flush()
+                    while "return" not in (answer := json.loads(stream.readline())):
+                        if "error" in answer:
+                            raise OSError(f"QEMU: {answer}")
 
     def end(self, seconds=60):
         try:
@@ -307,6 +323,9 @@ def whole_system(machine, server):
     machine.run("systemctl reset-failed no-such-user")
 
     print("-- rustysd dies")
+    # The next one reads this.
+    machine.run("mkdir -p /etc/systemd/logind.conf.d;"
+                " printf '[Login]\\nHandlePowerKey=ignore\\n' >/etc/systemd/logind.conf.d/a.conf")
     pid = re.findall(r"init: rustysd is process (\d+)", machine.console())[-1]
     machine.connection.sendall(f"kill -KILL {pid}\n".encode())
     wait(lambda: machine.console().count("init: rustysd is process") == 2, 30, "second rustysd")
@@ -318,6 +337,12 @@ def whole_system(machine, server):
     code, text = machine.run("ls /var/log/journal/*; journalctl -o cat FOO=bar")
     expect("the log of the first one is set aside, and read", ".journal~" in text and "native from logger" in text, text)
     verify(machine, "the files of the second one are good")
+
+    machine.press_power_button()
+    ignored = "Power key pressed. HandlePowerKey= says to ignore it."
+    wait(lambda: ignored in machine.run("journalctl -b -o cat -t rustysd")[1], 20, "press in the log")
+    time.sleep(2)
+    expect("HandlePowerKey=ignore", machine.run("systemctl is-system-running")[1] == "running\n", machine.console())
 
     machine.connection.sendall(b"systemctl reboot\n")
     expect("systemctl reboot ends the machine", machine.end(), machine.console())
@@ -338,6 +363,20 @@ def no_network(machine, _server):
     expect("systemctl poweroff ends the machine", machine.end(), machine.console())
 
 
+def power_button(machine, _server):
+    machine.log_in()
+    finished(machine)
+    text = machine.run("journalctl -o cat -t rustysd | grep 'power key'; cat /proc/bus/input/devices")[1]
+    print(text)
+    expect("the power button is watched", re.search(r"Watching the power key on /dev/input/event\d+ \(Power Button\)", text), text)
+    begin = time.monotonic()
+    machine.press_power_button()
+    expect("a press ends the machine", machine.end(), machine.console())
+    print(f"     after {time.monotonic() - begin:.1f} s")
+    text = machine.console()
+    expect("rustysd stopped everything first", "init: poweroff\n" in text and "rustysd ended with status 0x0\n" in text, text)
+
+
 def main():
     parser = argparse.ArgumentParser()
     for name in ("kernel", "initramfs", "seed", "key", "sockets"):
@@ -345,7 +384,8 @@ def main():
     options = parser.parse_args()
     server = LogServer()
     log = f"stormpump.syslog=10.0.2.2:{server.port}"
-    for name, append, checks in (("whole", log, whole_system), ("nonet", "nonet", no_network)):
+    for name, append, checks in (("whole", log, whole_system), ("nonet", "nonet", no_network),
+                                 ("button", "", power_button)):
         print(f"== boot test: {name} ==", flush=True)
         machine = Machine(options, name, append)
         try:

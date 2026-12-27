@@ -133,7 +133,7 @@ add_module() {
     esac >"$tree/modules/$(printf %03d "$count").ko"
   done
 }
-for module in ahci sr_mod isofs e1000e; do add_module "$module"; done
+for module in ahci sr_mod isofs e1000e evdev button; do add_module "$module"; done
 (cd "$tree" && find . | cpio -o -H newc -R 0:0 --quiet) | gzip -1 >"$work/initramfs"
 
 # The seed. The key is made for this run.

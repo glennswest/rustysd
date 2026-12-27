@@ -117,18 +117,19 @@ const DIRECTORIES: [&str; 4] = [
     "usr/lib/systemd",
 ];
 
-/// The files to read, in their order: `journald.conf`, and then the drop-ins by name.
-fn files(root: &Path) -> Vec<PathBuf> {
+/// The files to read for `name`, as `journald.conf`, in their order: the first one of
+/// that name, and then the drop-ins by name.
+pub fn files(root: &Path, name: &str) -> Vec<PathBuf> {
     let directories = DIRECTORIES.map(|directory| root.join(directory));
     let mut found: Vec<PathBuf> = directories
         .iter()
-        .map(|directory| directory.join("journald.conf"))
+        .map(|directory| directory.join(name))
         .find(|path| path.exists())
         .into_iter()
         .collect();
     let mut drop_ins = BTreeMap::new();
     for directory in &directories {
-        let entries = fs::read_dir(directory.join("journald.conf.d"));
+        let entries = fs::read_dir(directory.join(format!("{name}.d")));
         for entry in entries.into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().ends_with(".conf") {
                 // The first directory with a name wins.
@@ -144,7 +145,7 @@ impl Config {
     /// `root` is `/`, unless a test has its own.
     pub fn load(root: &Path, command_line: &str) -> Config {
         let mut config = Config::default();
-        for path in files(root) {
+        for path in files(root, "journald.conf") {
             match fs::read(&path) {
                 Ok(text) => config.read(&path, &String::from_utf8_lossy(&text)),
                 Err(error) => {

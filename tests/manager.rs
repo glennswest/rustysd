@@ -79,6 +79,7 @@ impl System {
             .arg(format!("--journal-socket={}", at("journal")))
             .args([
                 "--no-kernel-log",
+                "--no-power-key",
                 "--no-cgroups",
                 "--no-console",
                 "--forward=none",

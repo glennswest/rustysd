@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-27
+- **feat:** The power button shuts the machine down cleanly: rustysd watches `KEY_POWER` in `/dev/input` and asks PID 1 as `systemctl poweroff` does. `HandlePowerKey=` of `logind.conf` can be `poweroff`, `reboot`, `halt` or `ignore` ([docs/pid1.md](docs/pid1.md)) (#11).
+
 ### 2026-12-26
 - **feat:** The log is systemd's journal, in `/var/log/journal` or `/run/log/journal`: Fedora's `journalctl` reads our files, and ours reads Fedora's ([docs/journal.md](docs/journal.md)) (#4).
 - **feat:** `sd_journal_send` and `sd_journal_print`: the native protocol at `/run/systemd/journal/socket`, with the fields that a program sends (#4).

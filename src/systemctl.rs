@@ -4,7 +4,7 @@ use crate::control::{Manager, Reply, Request, Unit};
 use crate::install::Installer;
 use crate::journalctl::{self, Format};
 use crate::unitfile::{self, Found, Paths, CONFIG};
-use crate::{builtin, client, clock, journal, names, sys, timespan};
+use crate::{builtin, client, clock, journal, names, power, sys, timespan};
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
@@ -1304,12 +1304,7 @@ fn power(options: &Options) -> Outcome {
             format!("Failed to {verb}: {}", io::Error::last_os_error()),
         ));
     }
-    let signal = sys::RTMIN
-        + match verb {
-            "halt" => 3,
-            "poweroff" => 4,
-            _ => 5,
-        };
+    let signal = power::signal(verb);
     sys::kill(1, signal).map_err(|error| (1, format!("Failed to {verb}: {error}")))?;
     // The kernel drops a signal that PID 1 does not take, and nothing in /proc shows
     // one that waits for it. So look whether the end has begun.

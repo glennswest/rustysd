@@ -36,6 +36,8 @@ pub struct Options {
     /// For `sd_journal_send`.
     pub journal_socket: Option<PathBuf>,
     pub kernel_log: bool,
+    /// Watch the power button.
+    pub power_key: bool,
     pub control_groups: bool,
     /// Print the boot on the console.
     pub console: bool,

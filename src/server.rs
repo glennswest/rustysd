@@ -6,6 +6,7 @@ use crate::control::{self, Reply, Request};
 use crate::journal::{self, native, Record};
 use crate::manager::{Active, Manager, Options, Refusal};
 use crate::unitfile::Paths;
+use crate::power::{self, Buttons};
 use crate::{cgroup, clock, kmsg, names, sys, syslog};
 use std::collections::BTreeSet;
 use std::fs;
@@ -38,6 +39,7 @@ The service manager: reads systemd unit files and runs what they say.
   --forward=LEVEL       Copy messages this bad to the kernel's log (default: warning),
                         or none
   --no-kernel-log       Do not read the kernel's log
+  --no-power-key        Do not watch the power button
   --no-cgroups          Do not use control groups
   --no-console          Do not print the progress of the boot
   --version             Print the version
@@ -88,6 +90,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
         syslog_socket: Some(PathBuf::from("/dev/log")),
         journal_socket: Some(PathBuf::from("/run/systemd/journal/socket")),
         kernel_log: true,
+        power_key: true,
         control_groups: true,
         console: true,
         forward: Some(syslog::WARNING),
@@ -107,6 +110,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                 return Ok(Parsed::Print(format!("rustysd {version}\n")));
             }
             ("--no-kernel-log", None) => options.kernel_log = false,
+            ("--no-power-key", None) => options.power_key = false,
             ("--no-cgroups", None) => options.control_groups = false,
             ("--no-console", None) => options.console = false,
             ("--unit", Some(value)) => options.unit = Some(names::complete(value)),
@@ -228,6 +232,7 @@ enum Token {
     Native,
     LogServer,
     Status,
+    Button(RawFd),
 }
 
 struct Server {
@@ -240,6 +245,9 @@ struct Server {
     sequence: Option<u64>,
     syslog: Option<UnixDatagram>,
     native: Option<UnixDatagram>,
+    buttons: Buttons,
+    /// What the power button does: a verb of `systemctl`.
+    power_action: Option<&'static str>,
 }
 
 /// A message with fields is no larger than this.
@@ -324,6 +332,10 @@ impl Server {
         let sequence = fs::read_to_string(runtime.join("kernel-sequence"))
             .ok()
             .and_then(|text| text.trim().parse().ok());
+        let (power_action, problems) = power::load(&manager.options.base);
+        for problem in problems {
+            manager.log("", syslog::WARNING, &problem);
+        }
         let mut server = Server {
             manager,
             signals,
@@ -333,8 +345,11 @@ impl Server {
             sequence,
             syslog,
             native,
+            buttons: Buttons::default(),
+            power_action,
         };
         server.clear_leftovers();
+        server.look_for_buttons();
         Ok(server)
     }
 
@@ -422,6 +437,9 @@ impl Server {
         for (fd, events) in self.manager.status.descriptors() {
             list.push((Token::Status, fd, events));
         }
+        for fd in self.buttons.descriptors() {
+            list.push((Token::Button(fd), fd, read));
+        }
         list
     }
 
@@ -436,7 +454,11 @@ impl Server {
             }
             let list = self.descriptors();
             let wanted: Vec<(RawFd, i16)> = list.iter().map(|(_, fd, ev)| (*fd, *ev)).collect();
-            let events = sys::poll(&wanted, self.manager.wait_time())?;
+            let mut wait = self.manager.wait_time();
+            if self.manager.options.power_key {
+                wait = wait.min(self.buttons.wait_time(clock::monotonic()));
+            }
+            let events = sys::poll(&wanted, wait)?;
             let ready: Vec<Token> = list
                 .into_iter()
                 .zip(events)
@@ -444,6 +466,7 @@ impl Server {
                 .map(|((token, ..), _)| token)
                 .collect();
             self.work(&ready);
+            self.look_for_buttons();
             self.manager.work_on_time();
             self.manager.settle();
         }
@@ -491,6 +514,7 @@ impl Server {
             match token {
                 Token::Signals => self.handle_signals(),
                 Token::Control => self.accept_clients(),
+                Token::Button(fd) => self.read_button(*fd),
                 Token::Client(fd) => self.serve(*fd),
                 Token::Socket(name, index) => {
                     // The work before may have changed what the socket does.
@@ -531,6 +555,39 @@ impl Server {
         }
         if has(libc::SIGTERM) || has(libc::SIGINT) {
             self.manager.shut_down();
+        }
+    }
+
+    // --- the power button ----------------------------------------------------------
+
+    fn look_for_buttons(&mut self) {
+        if !self.manager.options.power_key {
+            return;
+        }
+        let devices = Path::new(power::DEVICES);
+        for news in self.buttons.scan(devices, clock::monotonic()) {
+            match news {
+                Ok(text) => self.manager.log("", syslog::INFO, &text),
+                Err(text) => self.manager.log("", syslog::WARNING, &text),
+            }
+        }
+    }
+
+    /// The end begins as with `systemctl poweroff`: PID 1 is asked, and stops us.
+    fn read_button(&mut self, fd: RawFd) {
+        if !self.buttons.read(fd, clock::monotonic()) || self.manager.stopping {
+            return;
+        }
+        let Some(verb) = self.power_action else {
+            let text = "Power key pressed. HandlePowerKey= says to ignore it.";
+            self.manager.log("", syslog::NOTICE, text);
+            return;
+        };
+        let text = format!("Power key pressed. Asking PID 1 for: {verb}.");
+        self.manager.log("", syslog::NOTICE, &text);
+        if let Err(error) = sys::kill(1, power::signal(verb)) {
+            let text = format!("Failed to {verb}: {error}");
+            self.manager.log("", syslog::ERROR, &text);
         }
     }
 

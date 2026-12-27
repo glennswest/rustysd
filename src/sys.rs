@@ -376,6 +376,14 @@ pub fn write(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
     usize::try_from(count).map_err(|_| io::Error::last_os_error())
 }
 
+/// The keys that an input device has, a bit for each: `EVIOCGBIT(EV_KEY)`.
+pub fn keys_of(fd: RawFd) -> io::Result<[u8; 96]> {
+    const REQUEST: u32 = (2 << 30) | (96 << 16) | ((b'E' as u32) << 8) | 0x21;
+    let mut keys = [0u8; 96];
+    cvt(unsafe { libc::ioctl(fd, REQUEST as _, keys.as_mut_ptr()) })?;
+    Ok(keys)
+}
+
 /// Wait for one of `(descriptor, events)`, at most `timeout` milliseconds.
 /// The answer has what happened at each.
 pub fn poll(wanted: &[(RawFd, i16)], timeout: i32) -> io::Result<Vec<i16>> {

@@ -35,6 +35,7 @@ pub mod journalctl;
 pub mod kmsg;
 pub mod manager;
 pub mod names;
+pub mod power;
 pub mod server;
 pub mod service;
 pub mod sockets;

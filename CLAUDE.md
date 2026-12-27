@@ -61,6 +61,8 @@ Next, each when it is handed over (absent where there is no mark):
       the boot test. Lite makes `/var/log/journal` at install (stormcos-lite#80).
 - [ ] #5: `.mount`, `.automount`, `.swap`, network file systems. Lite's PID 1 mounts `/etc/fstab`;
       who does it in the end is to be settled there.
+- [ ] #11: the power button (`src/power.rs`). In QEMU on Linux it is checked; open until a press on
+      the Dell with StormKernel (stormkernel#1184) powers Lite off.
 - [ ] #6: `systemd-tmpfiles`, `hostnamectl` and the like, `systemd-analyze`, `rsdctl`.
 
 ## Lessons

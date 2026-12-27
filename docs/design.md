@@ -49,6 +49,7 @@ the old one left, and starts the units again. An SSH session that is open ends w
 | `syslog`, `kmsg`, `journal::native` | messages in |
 | `journal` | the files: `format`, `append` (writes one), `read`, `write` (which there are), `conf` (journald.conf) |
 | `forward` | messages out: syslog, the console, terminals, a log server |
+| `power` | the power button |
 | `boot_status` | the progress of the boot |
 | `control`, `client`, `systemctl`, `journalctl` | the commands |
 | `server` | the loop |
