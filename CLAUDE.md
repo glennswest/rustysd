@@ -57,6 +57,7 @@ Left on Lite, not ours: SSH by socket activation (stormshell-admin#69, stormcos-
 
 - [ ] #7: the RPM `rustysd` in forge's `baseos`:
   - [x] the recipe, its test and the upload are here (`deploy/rustysd.spec`, `build-rpm.sh`, `publish-rpm.sh`)
+  - [x] sc-build 4e3ce2f2c4 passed at 6a0f202; with that RPM beside forge's `baseos`, dnf resolves `lite-init`, without it not
   - [ ] this project's upload token on forge1: asked of the master, 2026-12-29
   - [ ] uploaded, and `lite-init` resolves from the channel
 
