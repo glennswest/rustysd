@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-29
+- **build:** `deploy/build.sh` makes the RPM `rustysd` for x86_64 too, and `deploy/publish-rpm.sh` uploads it to forge's channel `baseos`, where `lite-init` requires it. The recipe was stormcos-lite's (#7).
+
 ### 2026-12-27
 - **feat:** The power button shuts the machine down cleanly: rustysd watches `KEY_POWER` in `/dev/input` and asks PID 1 as `systemctl poweroff` does. `HandlePowerKey=` of `logind.conf` can be `poweroff`, `reboot`, `halt` or `ignore` ([docs/pid1.md](docs/pid1.md)) (#11).
 

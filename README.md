@@ -34,7 +34,9 @@ There is no D-Bus interface. rustysd does not mount file systems (#5), and
 
 ## Install
 
-Unpack an archive of a release into `/usr/bin`: `rustysd` and the links `systemctl` and
+On StormCOS Lite it is the package `rustysd` of forge's channel `baseos`.
+
+Elsewhere, unpack an archive of a release into `/usr/bin`: `rustysd` and the links `systemctl` and
 `journalctl`. Not on a system that runs systemd: the names are the same.
 
 To look at a unit file without starting anything: `rustysd --check=NAME.service`.
@@ -43,8 +45,21 @@ To look at a unit file without starting anything: `rustysd --check=NAME.service`
 
 ```console
 $ deploy/check.sh          # tests, static binaries, boot in QEMU
-$ deploy/build.sh          # only the binaries, in tmp/out
+$ deploy/build.sh          # only the binaries and the RPM, in tmp/out
 ```
+
+## Publish
+
+`lite-init` of StormCOS Lite requires the package `rustysd`. Each commit that Lite is to take goes
+to `dev` of `baseos` after its build has passed:
+
+```console
+$ SC_BUILD_OUT=tmp/out/rustysd.rpm SC_BUILD_OUT_TO=tmp/rustysd.rpm sc-build --wait
+$ deploy/publish-rpm.sh tmp/rustysd.rpm
+```
+
+The upload needs this project's own token for the channel. The package provides `systemd` without a
+version, which Fedora's packages with a unit require.
 
 ## More
 

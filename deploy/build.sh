@@ -3,6 +3,7 @@
 #
 #   bin/<arch>/rustysd
 #   rustysd-v<version>-<arch>-linux-musl.tar.gz    with the links systemctl and journalctl
+#   rustysd.rpm                for forge's channel baseos, x86_64 alone (build-rpm.sh)
 #   SHA256SUMS                 of the archives and of the binaries in them
 #
 # Paths, owners and times are fixed, so that a commit and a compiler give one hash.
@@ -49,4 +50,5 @@ for arch in x86_64 aarch64; do
   rm -r "$stage"
 done
 (cd "$out" && sha256sum ./*.tar.gz bin/*/rustysd | sed 's, \./, ,' | tee SHA256SUMS)
+deploy/build-rpm.sh "$out/bin/x86_64/rustysd" "$out/rustysd.rpm"
 ls -l "$out"/bin/*/

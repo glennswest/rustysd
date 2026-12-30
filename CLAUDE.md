@@ -15,8 +15,10 @@ Our fork of KillingSpark/rustysd (MIT). The owner controls merges from upstream.
 
 `sc-build` on a fresh build VM, after `git push`. A plain `sc-build` runs
 `deploy/check.sh`: stub sweep, fmt, tests, clippy, the static binaries for x86_64
-and aarch64 (`deploy/build.sh`), and the boot test (`test/boot/run.sh`).
-This machine has no cargo.
+and aarch64 with the RPM (`deploy/build.sh`), the test of the RPM (`test/package.sh`), and the boot test (`test/boot/run.sh`).
+This machine has no cargo and no rpmbuild.
+
+A commit that Lite is to take is published after its build passed: `deploy/publish-rpm.sh` (README, Publish).
 
 ## Architecture
 
@@ -52,6 +54,11 @@ Left on Lite, not ours: SSH by socket activation (stormshell-admin#69, stormcos-
 
 - [ ] #10: a restarted rustysd ends what the earlier one left and waits for it, also without
       `/proc/PID/environ`. In master; open until the run on StormKernel (stormcos-lite#44) passes.
+
+- [ ] #7: the RPM `rustysd` in forge's `baseos`:
+  - [x] the recipe, its test and the upload are here (`deploy/rustysd.spec`, `build-rpm.sh`, `publish-rpm.sh`)
+  - [ ] this project's upload token on forge1: asked of the master, 2026-12-29
+  - [ ] uploaded, and `lite-init` resolves from the channel
 
 Next, each when it is handed over (absent where there is no mark):
 
