@@ -75,7 +75,11 @@ impl Item {
                 item.device,
             )
         };
-        !self.owns() || !other.owns() || same(self) == same(other)
+        // Several lines may add to one file.
+        let both_add = [self, other]
+            .iter()
+            .all(|item| item.kind == 'w' && item.force);
+        !self.owns() || !other.owns() || both_add || same(self) == same(other)
     }
 }
 
@@ -546,6 +550,10 @@ mod tests {
         assert!(first.is_compatible(&item("d+ /x 0755 - - -")));
         assert!(!first.is_compatible(&item("d /x 0755 - - 10d")));
         assert!(first.is_compatible(&item("z /x 0700")));
+        let (add, write) = (item("w+ /x - - - - 1"), item("w /x - - - - 1"));
+        assert!(add.is_compatible(&item("w+ /x - - - - 2")));
+        assert!(!write.is_compatible(&item("w+ /x - - - - 2")));
+        assert!(!item("f+ /x - - - - 1").is_compatible(&item("f+ /x - - - - 2")));
         assert!(item("x /tmp/a*").is_compatible(&item("R! /tmp/a*")));
     }
 }

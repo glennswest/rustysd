@@ -338,7 +338,7 @@ impl<'a> Chain<'a> {
             .filter_map(|name| self.index.get(name.as_str()).copied())
             .filter(|(_, times)| (1..=self.start.finish).contains(&times.activated))
             .collect();
-        before.sort_by(|a, b| b.1.activated.cmp(&a.1.activated));
+        before.sort_by_key(|(_, times)| std::cmp::Reverse(times.activated));
         let latest = before.first().map_or(0, |(_, times)| times.activated);
         before.retain(|(_, times)| latest - times.activated <= self.fuzz);
         let count = before.len();

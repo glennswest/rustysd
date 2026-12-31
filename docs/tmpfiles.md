@@ -26,7 +26,7 @@ line, 73 for one that could not be done, 1 if nothing was tried.
 `--clean` removes what is older than the age in its line. `systemd-tmpfiles-clean.timer`, also
 built in, runs it 15 minutes after the start and then each day.
 
-As in systemd, these stay: what has a line of its own, what is on another mount, what a program
+As in systemd, these stay, also when `D` or `R` empties a directory: what has a line of its own, what is on another mount, what a program
 has locked, sockets that are open, devices, and files with the sticky bit. Where the birth of a
 file is not known, its last change (ctime) counts for it.
 

@@ -3,6 +3,7 @@
 
 use std::fs::{self, File, FileTimes, Permissions};
 use std::io::Write;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{symlink, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -74,6 +75,10 @@ impl Root {
     fn create(&self) {
         assert_eq!(self.run(&["--create"], ""), (0, String::new()));
     }
+}
+
+fn lock(file: &File) -> i32 {
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH) }
 }
 
 #[test]
@@ -182,6 +187,18 @@ fn removing_and_what_is_only_for_the_boot() {
     assert_eq!(fs::read_dir(root.at("run/x")).unwrap().count(), 0);
     // A link in a tree is removed, and not what it leads to.
     assert!(root.at("run/keep/file").exists());
+    // As in systemd, what is locked, marked with the sticky bit or has a line stays.
+    root.write("usr/lib/tmpfiles.d/m.conf", "R /run/x\nd /run/x/line\n");
+    for name in ["line/f", "sub/f", "sub/locked", "sticky"] {
+        root.write(&format!("run/x/{name}"), "");
+    }
+    fs::set_permissions(root.at("run/x/sticky"), Permissions::from_mode(0o1644)).unwrap();
+    let locked = File::open(root.at("run/x/sub/locked")).unwrap();
+    assert_eq!(lock(&locked), 0);
+    assert_eq!(root.run(&["--remove"], ""), (0, String::new()));
+    let there = |name: &str| root.at(&format!("run/x/{name}")).exists();
+    assert!(there("line/f") && there("sticky") && there("sub/locked"));
+    assert!(!there("sub/f"));
     // Never everything.
     root.write("usr/lib/tmpfiles.d/m.conf", "R /\nr /\n");
     assert_eq!(root.run(&["--remove"], "").0, 73);
@@ -315,10 +332,7 @@ fn cleaning_by_age() {
     root.write("outside", "");
     symlink("../../outside", root.at("run/all/link")).unwrap();
     let locked = File::open(root.at("run/all/locked")).unwrap();
-    assert_eq!(
-        unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&locked), libc::LOCK_SH) },
-        0
-    );
+    assert_eq!(lock(&locked), 0);
 
     assert_eq!(root.run(&["--clean"], ""), (0, String::new()));
     let there = |place: &str| {

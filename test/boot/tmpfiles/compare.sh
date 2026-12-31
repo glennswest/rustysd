@@ -13,12 +13,12 @@ begin() { # directory
   chown 74:74 "$1/usr/share/tree/one"
   cd "$1/run" || exit
   mkdir a a-directory
-  for name in a/again a/kept there emptied/x/f emptied/f at-boot/f gone-1 gone-2 trees/a/b/f z-a z-b z-c ztree/plain ztree/in/run e2 is-a-file; do echo old >"$name"; done
+  for name in add a/again a/kept there emptied/x/f emptied/f at-boot/f gone-1 gone-2 trees/a/b/f z-a z-b z-c ztree/plain ztree/in/run e2 is-a-file; do echo old >"$name"; done
   chmod 0755 ztree/in/run
   chmod 0444 ztree/plain
   ln -s nowhere link-kept
   ln -s nowhere link-new
-  for name in aged aged-first aged-default all aged-e1 aged-boot; do
+  for name in aged aged-first aged-default all aged-e1 aged-boot aged-tree; do
     mkdir -p "$name"/{old,new,line,only-this,kept-dir}
     for file in f old/f new/f line/f only-this/f kept-dir/f kept-f sticky; do echo x >"$name/$file"; done
     echo x >"$name/new/young"
@@ -67,4 +67,5 @@ step --create --remove --boot
 step --create --prefix=/run/late --exclude-prefix=/run/a
 step --clean
 step --clean --boot
+rm -rf /tmp/ours* /tmp/theirs*
 echo "SAME: $same"

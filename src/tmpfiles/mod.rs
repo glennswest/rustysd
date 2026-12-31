@@ -222,7 +222,7 @@ impl Plan {
             });
             return true;
         };
-        if !item.force && !entry.items.iter().all(|other| other.is_compatible(&item)) {
+        if !entry.items.iter().all(|other| other.is_compatible(&item)) {
             return false;
         }
         entry.items.push(item);
@@ -340,7 +340,7 @@ fn take_away(
     item: &Item,
 ) -> io::Result<()> {
     if options.remove {
-        apply::remove(top, item)?;
+        apply::remove(top, item, cleaner)?;
     }
     if options.clean {
         cleaner.clean(top, item)?;

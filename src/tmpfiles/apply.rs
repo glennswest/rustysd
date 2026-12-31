@@ -1,6 +1,7 @@
 //! What the lines of tmpfiles.d do to the file system.
 
 use super::at;
+use super::clean::{is_harmless, Cleaner};
 use super::line::{Item, Value};
 use crate::sys;
 use std::ffi::{CStr, CString, OsStr};
@@ -216,8 +217,8 @@ fn node(root: &File, item: &Item) -> io::Result<()> {
 fn link(root: &File, item: &Item) -> io::Result<()> {
     let target = Path::new(OsStr::from_bytes(&item.argument));
     if item.if_target {
-        let from = item.path.parent().unwrap_or(Path::new("/"));
-        if at::find(root, &from.join(target))?.is_none() {
+        // systemd takes a relative target from the root here.
+        if at::find(root, &Path::new("/").join(target))?.is_none() {
             return Ok(());
         }
     }
@@ -352,10 +353,18 @@ fn each(
     item: &Item,
     action: impl Fn(&File, &CStr) -> io::Result<()>,
 ) -> io::Result<()> {
+    each_path(root, item, |directory, name, _| action(directory, name))
+}
+
+fn each_path(
+    root: &File,
+    item: &Item,
+    action: impl Fn(&File, &CStr, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     let mut result = Ok(());
     for path in at::glob(root, &item.path)? {
         let done = match at::find(root, &path) {
-            Ok(Some((directory, name))) => action(&directory, &name),
+            Ok(Some((directory, name))) => action(&directory, &name, &path),
             Ok(None) => Ok(()),
             Err(error) => Err(error),
         };
@@ -395,31 +404,29 @@ pub fn create(root: &File, item: &Item, is_system: bool) -> io::Result<()> {
 }
 
 /// `--remove`
-pub fn remove(root: &File, item: &Item) -> io::Result<()> {
-    let nothing = |name: &CStr| {
+pub fn remove(root: &File, item: &Item, cleaner: &Cleaner) -> io::Result<()> {
+    if !"DrR".contains(item.kind) {
+        return Ok(());
+    }
+    each_path(root, item, |directory, name, path| {
         if name == c"." {
             return Err(io::Error::other("Refusing to remove the root directory"));
         }
-        Ok(())
-    };
-    match item.kind {
-        'D' => each(root, item, |directory, name| {
-            nothing(name)?;
-            match at::open_directory(directory, name) {
-                Err(error) if at::is_no_directory(&error) => Ok(()),
-                other => at::empty(&other?),
-            }
-        }),
-        'r' => each(root, item, |directory, name| {
-            nothing(name)?;
-            let is_directory =
-                at::about(directory, name)?.is_some_and(|about| about.is(libc::S_IFDIR));
-            at::remove(directory, name, is_directory)
-        }),
-        'R' => each(root, item, |directory, name| {
-            nothing(name)?;
-            at::remove_tree(directory, name)
-        }),
-        _ => Ok(()),
-    }
+        let is_directory = at::about(directory, name)?.is_some_and(|about| about.is(libc::S_IFDIR));
+        if item.kind == 'r' || !is_directory {
+            return match item.kind {
+                'D' => Ok(()),
+                _ => at::remove(directory, name, is_directory),
+            };
+        }
+        cleaner.empty(&at::open_quietly(directory, name)?, path)?;
+        if item.kind == 'D' {
+            return Ok(());
+        }
+        // Something in it may have had a reason to stay.
+        match at::remove(directory, name, true) {
+            Err(error) if is_harmless(&error) => Ok(()),
+            other => other,
+        }
+    })
 }

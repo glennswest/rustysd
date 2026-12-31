@@ -76,7 +76,7 @@ fn lock(file: &File) -> bool {
 }
 
 /// It went away, is in use, or got something new meanwhile.
-fn is_harmless(error: &io::Error) -> bool {
+pub fn is_harmless(error: &io::Error) -> bool {
     let code = error.raw_os_error();
     matches!(
         code,
@@ -129,6 +129,22 @@ impl<'a> Cleaner<'a> {
             result = result.and(done);
         }
         result
+    }
+
+    /// Remove what is in a directory, whatever its age. What cleaning leaves alone for
+    /// another reason stays here too, as in systemd.
+    pub fn empty(&self, directory: &File, path: &Path) -> io::Result<()> {
+        let age = Age {
+            span: 0,
+            keep_first: false,
+            files: 0,
+            directories: 0,
+        };
+        let work = Work {
+            age: &age,
+            cutoff: u64::MAX,
+        };
+        self.directory(&work, directory, path, 0, false)
     }
 
     /// The first error, after all that could be done.
