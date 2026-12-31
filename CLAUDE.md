@@ -71,15 +71,19 @@ Next, each when it is handed over (absent where there is no mark):
       The press on real hardware with StormKernel is stormkernel#1184 and stormcos-lite#74.
 - [ ] #6 (P1, master 2026-12-31), `tmpfiles.d` first, for the owner's proof of httpd and mysql (stormcos-lite#68):
   - [x] in source: `systemd-tmpfiles --create --remove` and the built-in `systemd-tmpfiles-setup.service` ([docs/tmpfiles.md](docs/tmpfiles.md))
-  - [ ] built and booted here, the same as Fedora's command
-  - [ ] mysql-server and httpd after a restart on Lite: stormcos-lite runs `PROOFS=fedora` with our commit, then drops its own unit
+  - [x] built and booted here, the same as Fedora's command: 0f44e87, sc-build ec6d60311f
+  - [ ] mysql-server and httpd after a restart on Lite: stormcos-lite runs `PROOFS=fedora` with our commit, then drops its own unit.
+        httpd does not start on StormKernel at all, with or without rustysd: stormkernel#1142
   - [ ] in forge's `baseos` `dev`
   - [x] in source: `--clean` with its timer, `systemd-analyze` ([docs/analyze.md](docs/analyze.md)), `rsdctl`
-  - [ ] that built and booted here, the same as Fedora's commands
+  - [x] that built and booted here, the same as Fedora's commands (0f44e87)
   - Not here: `hostnamectl`, `timedatectl`, `localectl` are stormshell's (stormshell#27), and Lite installs them
 
 ## Lessons
 
+- Fedora's `systemd-tmpfiles --root=DIR` runs here as an ordinary user: ask it before guessing what it does.
+- A build waits about an hour in the line and the compiler stops at the first phase with errors: let one
+  build go on after a failure (fmt's diff, clippy, tests, boot) and read all of it.
 - `journalctl` colours its output on a serial console: compare it with that of another through `| cat`.
 - systemd 258 shows a kernel message with the time at which it was stored, ours with the kernel's own.
 - StormKernel has no `/proc/PID/environ` (at e67ca85f), so `INVOCATION_ID` finds nothing there.
