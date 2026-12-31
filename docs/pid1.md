@@ -67,8 +67,9 @@ settings of `logind.conf` are not read. `--no-power-key` leaves the devices alon
 
 | Path | |
 |---|---|
-| `/usr/bin/rustysd` | the program; `systemctl` and `journalctl` are links to it |
+| `/usr/bin/rustysd` | the program; `systemctl`, `journalctl` and `systemd-tmpfiles` are links to it |
 | `/etc/systemd/system`, `/run/systemd/system`, `/usr/local/lib/systemd/system`, `/usr/lib/systemd/system` | unit files, the first wins |
+| `/etc/tmpfiles.d`, `/run/tmpfiles.d`, `/usr/local/lib/tmpfiles.d`, `/usr/lib/tmpfiles.d` | what is made at boot ([tmpfiles.md](tmpfiles.md)) |
 | `/run/rustysd` | its sockets |
 | `/run/boot-status`, `/run/boot-status.sock` | the progress of the boot |
 | `/var/log/journal`, `/run/log/journal` | the log. It is kept over a reboot only if the first is there ([journal.md](journal.md)) |

@@ -24,6 +24,7 @@ stage=$work/stage
 install -D -m 755 "$binary" "$stage/usr/bin/rustysd"
 ln -s rustysd "$stage/usr/bin/systemctl"
 ln -s rustysd "$stage/usr/bin/journalctl"
+ln -s rustysd "$stage/usr/bin/systemd-tmpfiles"
 install -D -m 644 LICENSE "$stage/usr/share/licenses/rustysd/LICENSE"
 rpmbuild -bb --quiet --target x86_64 --define "_topdir $work/top" --define "_buildhost rustysd.invalid" \
   --define "use_source_date_epoch_as_buildtime 1" --define "build_mtime_policy clamp_to_source_date_epoch" \

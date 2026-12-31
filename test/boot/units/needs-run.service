@@ -1,0 +1,8 @@
+[Unit]
+Description=Needs its directory in /run, as mysqld does
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=mysql
+ExecStart=/bin/bash -c 'id -un >/run/mysqld/started'

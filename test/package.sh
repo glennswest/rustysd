@@ -20,19 +20,21 @@ same name "rustysd-$version-$stamp.g${commit:0:12}.x86_64 git:rustysd#$commit" "
 same files "/usr/bin/journalctl lrwxrwxrwx root root rustysd
 /usr/bin/rustysd -rwxr-xr-x root root -
 /usr/bin/systemctl lrwxrwxrwx root root rustysd
+/usr/bin/systemd-tmpfiles lrwxrwxrwx root root rustysd
 /usr/share/licenses/rustysd drwxr-xr-x root root -
 /usr/share/licenses/rustysd/LICENSE -rw-r--r-- root root -" \
   "$(query --qf '[%{FILENAMES} %{FILEMODES:perms} %{FILEUSERNAME} %{FILEGROUPNAME} %{FILELINKTOS}\n]' | sed 's/ $/ -/' | LC_ALL=C sort)"
 same requires lite-filesystem "$(query --requires | grep -v '^rpmlib(')"
 same provides "rustysd = $version-$stamp.g${commit:0:12}
 rustysd(x86-64) = $version-$stamp.g${commit:0:12}
-systemd" "$(query --provides | LC_ALL=C sort)"
+systemd
+systemd-tmpfiles" "$(query --provides | LC_ALL=C sort)"
 same scripts '' "$(query --scripts)"
 
 mkdir "$work/root"
 rpm2cpio "$rpm" | (cd "$work/root" && cpio -id --quiet)
 cmp "$binary" "$work/root/usr/bin/rustysd"
-for name in systemctl journalctl; do
+for name in systemctl journalctl systemd-tmpfiles; do
   "$work/root/usr/bin/$name" --version >/dev/null || { echo "package test: $name does not run" >&2; exit 1; }
 done
 

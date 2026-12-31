@@ -2,7 +2,7 @@
 # Build the static musl binaries and pack them for a release, into tmp/out:
 #
 #   bin/<arch>/rustysd
-#   rustysd-v<version>-<arch>-linux-musl.tar.gz    with the links systemctl and journalctl
+#   rustysd-v<version>-<arch>-linux-musl.tar.gz    with the links to it
 #   rustysd.rpm                for forge's channel baseos, x86_64 alone (build-rpm.sh)
 #   SHA256SUMS                 of the archives and of the binaries in them
 #
@@ -44,9 +44,10 @@ for arch in x86_64 aarch64; do
   install -m 755 "$binary" "$stage/rustysd"
   ln -s rustysd "$stage/systemctl"
   ln -s rustysd "$stage/journalctl"
-  install -m 644 README.md LICENSE docs/pid1.md docs/options.md docs/protocols.md docs/journal.md "$stage/"
+  ln -s rustysd "$stage/systemd-tmpfiles"
+  install -m 644 README.md LICENSE docs/pid1.md docs/options.md docs/protocols.md docs/journal.md docs/tmpfiles.md "$stage/"
   tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
-    -cf - README.md LICENSE pid1.md options.md protocols.md journal.md rustysd systemctl journalctl | gzip -n -9 >"$out/$name.tar.gz"
+    -cf - README.md LICENSE pid1.md options.md protocols.md journal.md tmpfiles.md rustysd systemctl journalctl systemd-tmpfiles | gzip -n -9 >"$out/$name.tar.gz"
   rm -r "$stage"
 done
 (cd "$out" && sha256sum ./*.tar.gz bin/*/rustysd | sed 's, \./, ,' | tee SHA256SUMS)

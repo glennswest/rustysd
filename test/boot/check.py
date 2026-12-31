@@ -256,6 +256,25 @@ def the_journal(machine, server):
     expect("its lines are RFC 5424", good is not None, [line for line in server.lines if "native" in line])
 
 
+def the_temporary_files(machine):
+    print("-- tmpfiles.d")
+    names = "/run/mysqld /var/lib/mysql /var/log/mysql /var/log/mysql/mysql.log /run/httpd /run/httpd/htcacheclean"
+    text = machine.run(f"stat -c '%n %a %U %G' {names}")[1]
+    wanted = ("/run/mysqld 755 mysql mysql\n/var/lib/mysql 755 mysql mysql\n/var/log/mysql 750 mysql mysql\n"
+              "/var/log/mysql/mysql.log 640 mysql mysql\n/run/httpd 710 root apache\n/run/httpd/htcacheclean 700 apache apache\n")
+    expect("what Fedora's mysql-server and httpd need is there", text == wanted, text)
+    code, text = machine.run("systemctl is-active systemd-tmpfiles-setup needs-run; cat /run/mysqld/started")
+    expect("before a service starts", text == "active\nactive\nmysql\n", text + machine.run("journalctl -b -u needs-run")[1])
+    # The way of an installation: stormdnf runs the command after it.
+    code, text = machine.run("printf 'd /run/later 0750 mysql apache\n' >/etc/tmpfiles.d/later.conf 2>&1 ||"
+                             " { mkdir -p /etc/tmpfiles.d; printf 'd /run/later 0750 mysql apache\n' >/etc/tmpfiles.d/later.conf; };"
+                             " systemd-tmpfiles --create; echo $?; stat -c '%a %U %G' /run/later")
+    expect("systemd-tmpfiles --create by hand", text.endswith("0\n750 mysql apache\n"), text)
+    code, text = machine.run("bash /usr/share/compare/compare.sh", 120)
+    print(text)
+    expect("ours and Fedora's do the same", code == 0 and "SAME: 4\n" in text, text)
+
+
 def whole_system(machine, server):
     machine.log_in()
     state = finished(machine)
@@ -269,6 +288,8 @@ def whole_system(machine, server):
     text = machine.run("cat /proc/sys/kernel/hostname")[1]
     expect("cloud-init has run", text == "boot-test\n", text)
     wait(lambda: machine.run("systemctl is-active sshd-keygen@rsa.service")[1] != "activating\n", 60, "keys")
+
+    the_temporary_files(machine)
 
     print("-- SSH by socket activation")
     for _ in range(2):
@@ -345,6 +366,8 @@ def whole_system(machine, server):
     expect("it is back, and everything with it", state == "running", machine.run("systemctl --failed")[1])
     answer = machine.ssh("echo hello")
     expect("a login over SSH", answer.stdout == "hello\n", answer)
+    text = machine.run("systemctl is-active systemd-tmpfiles-setup needs-run; stat -c '%a %U' /run/mysqld")[1]
+    expect("the directories in /run too", text == "active\nactive\n755 mysql\n", text)
     code, text = machine.run("ls /var/log/journal/*; journalctl -o cat FOO=bar")
     expect("the log of the first one is set aside, and read", ".journal~" in text and "native from logger" in text, text)
     verify(machine, "the files of the second one are good")

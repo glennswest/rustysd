@@ -313,3 +313,25 @@ fn settings_of_the_log() {
     });
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn lines_of_tmpfiles() {
+    use rustysd::tmpfiles::line::{Line, Reader};
+    let reader = Reader {
+        root: Path::new("/"),
+        boot: true,
+        graceful: false,
+    };
+    let seeds = [
+        "d /run/mysqld 0755 root root -",
+        "f+!-~ \"/var/run/a b\" :~0640 :0 - aAm:10d aGVsbG8K",
+        "L? /etc/%m/x\\x20 - - - - ../%b/y\\n",
+        "c /dev/x 0600 0 0 - 10:200",
+    ];
+    fuzz(20_000, &seeds, |text| {
+        if let Ok(Line::Item(item)) = reader.line(text, "x") {
+            assert!(item.path.is_absolute(), "{text}");
+            assert!(!item.path.iter().any(|part| part == ".."), "{text}");
+        }
+    });
+}

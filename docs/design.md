@@ -1,7 +1,8 @@
 # Design
 
 rustysd starts what systemd's unit files say, watches it, keeps its log, and answers
-`systemctl` and `journalctl`. It is one static program with three names.
+`systemctl` and `journalctl`. It is one static program with four names: the last,
+`systemd-tmpfiles`, works by itself and does not ask the manager.
 
 ```mermaid
 flowchart LR
@@ -53,6 +54,7 @@ the old one left, and starts the units again. An SSH session that is open ends w
 | `boot_status` | the progress of the boot |
 | `control`, `client`, `systemctl`, `journalctl` | the commands |
 | `server` | the loop |
+| `tmpfiles` | `systemd-tmpfiles` ([tmpfiles.md](tmpfiles.md)): `line` (one line), `at` (files by their open directory), `apply` |
 
 ## Jobs
 
@@ -97,5 +99,5 @@ the log server.
 `deploy/check.sh` has all: the tests in the modules, every setting (`tests/options.rs`),
 damaged input (`tests/fuzz.rs`), the real program with units of its own
 (`tests/manager.rs`), and a boot in QEMU with Fedora's own sshd units, a console login,
-tinycloudinit and stormdnf (`test/boot/`). In both, systemd's own `journalctl --verify` checks
+tinycloudinit and stormdnf (`test/boot/`), where Fedora's `systemd-tmpfiles` and ours do the same work. In both, systemd's own `journalctl --verify` checks
 our journal files, and in QEMU ours reads what systemd's journald wrote.

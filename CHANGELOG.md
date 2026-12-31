@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-31
+- **feat:** `systemd-tmpfiles --create` and `--remove`, and `systemd-tmpfiles-setup.service` before the services of each boot: the directories in `/run` that Fedora's `httpd` and `mysql-server` need are there after a restart ([docs/tmpfiles.md](docs/tmpfiles.md)) (#6).
+
 ### 2026-12-29
 - **build:** `deploy/build.sh` makes the RPM `rustysd` for x86_64 too, and `deploy/publish-rpm.sh` uploads it to forge's channel `baseos`, where `lite-init` requires it. The recipe was stormcos-lite's (#7).
 

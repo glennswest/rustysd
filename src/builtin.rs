@@ -1,4 +1,4 @@
-//! The targets that every system has. Files of the same name come before these,
+//! The targets that every system has, and the service that applies tmpfiles.d. Files of the same name come before these,
 //! so a system without any unit file still boots to its console.
 
 macro_rules! units {
@@ -32,6 +32,7 @@ const UNITS: &[(&str, &str)] = units![
     "sockets.target",
     "swap.target",
     "sysinit.target",
+    "systemd-tmpfiles-setup.service",
     "time-set.target",
     "time-sync.target",
     "timers.target",

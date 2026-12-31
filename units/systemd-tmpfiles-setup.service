@@ -1,0 +1,17 @@
+[Unit]
+Description=Create System Files and Directories
+Documentation=man:tmpfiles.d(5) man:systemd-tmpfiles(8)
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+# As rustysd, so that a system without the link systemd-tmpfiles has it too.
+ConditionFileIsExecutable=/usr/bin/rustysd
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# With /dev, for which systemd has a unit of its own. A rustysd that is started again
+# runs this again: what the earlier one had started has ended by then.
+ExecStart=/usr/bin/rustysd systemd-tmpfiles --create --remove --boot
+SuccessExitStatus=DATAERR CANTCREAT

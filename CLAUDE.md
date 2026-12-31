@@ -22,7 +22,7 @@ A commit that Lite is to take is published after its build passed: `deploy/publi
 
 ## Architecture
 
-One static program with three names: `rustysd`, `systemctl`, `journalctl`.
+One static program with four names: `rustysd`, `systemctl`, `journalctl`, `systemd-tmpfiles`.
 
 - The manager is **one thread** around `poll(2)`. No locks, so no deadlocks, and
   it is safe to run code between `fork` and `exec`. Never start a thread in it.
@@ -69,7 +69,12 @@ Next, each when it is handed over (absent where there is no mark):
       who does it in the end is to be settled there.
 - [x] #11: the power button (`src/power.rs`), checked in the boot test with QEMU's ACPI button on Linux.
       The press on real hardware with StormKernel is stormkernel#1184 and stormcos-lite#74.
-- [ ] #6: `systemd-tmpfiles`, `hostnamectl` and the like, `systemd-analyze`, `rsdctl`.
+- [ ] #6 (P1, master 2026-12-31), `tmpfiles.d` first, for the owner's proof of httpd and mysql (stormcos-lite#68):
+  - [x] in source: `systemd-tmpfiles --create --remove` and the built-in `systemd-tmpfiles-setup.service` ([docs/tmpfiles.md](docs/tmpfiles.md))
+  - [ ] built and booted here, the same as Fedora's command
+  - [ ] mysql-server and httpd after a restart on Lite: stormcos-lite runs `PROOFS=fedora` with our commit, then drops its own unit
+  - [ ] in forge's `baseos` `dev`
+  - [ ] after that: `--clean` with its timer, ACLs, `hostnamectl`, `timedatectl`, `localectl`, `systemd-analyze`, `rsdctl`
 
 ## Lessons
 

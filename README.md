@@ -1,7 +1,7 @@
 # rustysd
 
 A service manager that reads systemd's unit files unchanged. One static program, with
-`systemctl` and `journalctl` in it, for x86-64 and aarch64.
+`systemctl`, `journalctl` and `systemd-tmpfiles` in it, for x86-64 and aarch64.
 
 It is the service manager of StormCOS Lite. PID 1 is another, smaller program that
 starts it ([docs/pid1.md](docs/pid1.md)).
@@ -23,6 +23,8 @@ starts it ([docs/pid1.md](docs/pid1.md)).
   ours reads Fedora's. `journald.conf`, and a log server over the network
   ([docs/journal.md](docs/journal.md)).
 - **`systemctl`** for what people type, with systemd's output and exit statuses.
+- **`systemd-tmpfiles --create`**, at boot and by hand: the directories in `/run` that packages
+  name in `tmpfiles.d` ([docs/tmpfiles.md](docs/tmpfiles.md)).
 - **The progress of the boot** for a boot screen ([docs/protocols.md](docs/protocols.md)).
 
 [docs/options.md](docs/options.md) has every setting that is applied, and every one that
@@ -30,14 +32,14 @@ is not. The second list matters: **sandboxing (`ProtectSystem`, `PrivateTmp`,
 `SystemCallFilter` and so on) is not applied**, and the log names each unit that asks for it.
 
 There is no D-Bus interface. rustysd does not mount file systems (#5), and
-`systemd-tmpfiles`, `hostnamectl` and the like are not there (#6).
+`hostnamectl` and the like are not there (#6).
 
 ## Install
 
 On StormCOS Lite it is the package `rustysd` of forge's channel `baseos`.
 
-Elsewhere, unpack an archive of a release into `/usr/bin`: `rustysd` and the links `systemctl` and
-`journalctl`. Not on a system that runs systemd: the names are the same.
+Elsewhere, unpack an archive of a release into `/usr/bin`: `rustysd` and the links `systemctl`,
+`journalctl` and `systemd-tmpfiles`. Not on a system that runs systemd: the names are the same.
 
 To look at a unit file without starting anything: `rustysd --check=NAME.service`.
 

@@ -19,7 +19,8 @@ them. `rustysd --check=NAME` prints the same without starting anything.
 | `.slice` | always up; it names a control group |
 | `.path` (#3), `.automount`, `.swap` (#5), `.scope` | not loaded; the log says so |
 
-Where a target is not in a file, rustysd has it built in (`units/`).
+Where a target is not in a file, rustysd has it built in (`units/`), and so is
+`systemd-tmpfiles-setup.service` ([tmpfiles.md](tmpfiles.md)).
 
 ## Applied
 

@@ -1,6 +1,7 @@
 //! /etc/passwd and /etc/group. The program is static, and there is no NSS.
 
 use std::fs;
+use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct User {
@@ -38,7 +39,7 @@ fn parse_group(line: &str) -> Option<(&str, u32, &str)> {
     Some((name, gid, fields.next().unwrap_or("")))
 }
 
-fn read(path: &str) -> String {
+fn read(path: impl AsRef<Path>) -> String {
     fs::read(path)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default()
@@ -74,11 +75,20 @@ fn find_group(groups: &str, wanted: &str) -> Option<u32> {
 
 /// By name or number.
 pub fn user(wanted: &str) -> Option<User> {
-    find_user(&read("/etc/passwd"), wanted)
+    user_in(Path::new("/"), wanted)
 }
 
 pub fn group(wanted: &str) -> Option<u32> {
-    find_group(&read("/etc/group"), wanted)
+    group_in(Path::new("/"), wanted)
+}
+
+/// A user of the system below `root`.
+pub fn user_in(root: &Path, wanted: &str) -> Option<User> {
+    find_user(&read(root.join("etc/passwd")), wanted)
+}
+
+pub fn group_in(root: &Path, wanted: &str) -> Option<u32> {
+    find_group(&read(root.join("etc/group")), wanted)
 }
 
 /// The groups that name the user as a member, besides the user's own.

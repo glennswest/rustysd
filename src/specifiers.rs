@@ -10,9 +10,23 @@ pub struct Names<'a> {
     pub runtime: &'a Path,
 }
 
-fn os_release(key: &str) -> String {
-    let text = std::fs::read_to_string("/etc/os-release")
-        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+/// What the letter names in os-release.
+pub fn os_key(letter: char) -> Option<&'static str> {
+    Some(match letter {
+        'o' => "ID",
+        'w' => "VERSION_ID",
+        'B' => "BUILD_ID",
+        'W' => "VARIANT_ID",
+        'M' => "IMAGE_ID",
+        'A' => "IMAGE_VERSION",
+        _ => return None,
+    })
+}
+
+/// A value of the system below `root`.
+pub fn os_release(root: &Path, key: &str) -> String {
+    let text = std::fs::read_to_string(root.join("etc/os-release"))
+        .or_else(|_| std::fs::read_to_string(root.join("usr/lib/os-release")))
         .unwrap_or_default();
     crate::words::environment_file(&text)
         .into_iter()
@@ -103,13 +117,7 @@ fn value(letter: char, names: &Names) -> Option<String> {
         'b' => clock::boot_id(names.runtime),
         'v' => sys::uname("release"),
         'a' => architecture(&sys::uname("machine")).to_string(),
-        'o' => os_release("ID"),
-        'w' => os_release("VERSION_ID"),
-        'B' => os_release("BUILD_ID"),
-        'W' => os_release("VARIANT_ID"),
-        'M' => os_release("IMAGE_ID"),
-        'A' => os_release("IMAGE_VERSION"),
-        _ => return None,
+        _ => os_release(Path::new("/"), os_key(letter)?),
     })
 }
 

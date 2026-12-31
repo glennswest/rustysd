@@ -67,10 +67,11 @@ for file in /usr/libexec/openssh/*; do
   mv "$tree/usr/bin/$(basename "$file")" "$tree/usr/libexec/openssh/"
 done
 ln -s bash "$tree/usr/bin/sh"
-# systemd's own journald and journalctl: each side reads the files of the other. They
+# systemd's own journald and journalctl: each side reads the files of the other. And its
+# systemd-tmpfiles, which has to do the same as ours. They
 # load what they need to decompress by themselves, so ldd does not name it.
 mkdir -p "$tree/usr/libexec/systemd"
-for file in /usr/bin/journalctl /usr/lib/systemd/systemd-journald; do
+for file in /usr/bin/journalctl /usr/bin/systemd-tmpfiles /usr/lib/systemd/systemd-journald; do
   copy "$file"
   mv "$tree/usr/bin/$(basename "$file")" "$tree/usr/libexec/systemd/"
 done
@@ -81,6 +82,7 @@ echo 00112233445566778899aabbccddeeff >"$tree/etc/machine-id"
 install -m 755 "$binary" "$tree/usr/bin/rustysd"
 ln -s rustysd "$tree/usr/bin/systemctl"
 ln -s rustysd "$tree/usr/bin/journalctl"
+ln -s rustysd "$tree/usr/bin/systemd-tmpfiles"
 install -m 755 "$components/stormdnf" "$tree/usr/bin/"
 install -m 755 "$components/tinycloudinit" "$tree/usr/local/sbin/"
 
@@ -98,13 +100,21 @@ enable tinycloudinit-network.service network-online.target
 enable no-network.service network-online.target
 enable tinycloudinit.service multi-user.target
 enable stormdnf-repolist.timer timers.target
+enable needs-run.service multi-user.target
+
+# The lines of Fedora's mysql-server and httpd, and some of every kind for both commands.
+mkdir -p "$tree/usr/lib/tmpfiles.d" "$tree/usr/share/compare"
+cp tmpfiles/mysql.conf tmpfiles/httpd.conf "$tree/usr/lib/tmpfiles.d/"
+cp tmpfiles/compare.conf tmpfiles/compare.sh "$tree/usr/share/compare/"
 
 cat >"$tree/etc/passwd" <<'P'
 root:x:0:0:root:/root:/bin/bash
 sshd:x:74:74:Privilege-separated SSH:/usr/share/empty.sshd:/usr/sbin/nologin
+mysql:x:27:27:MySQL Server:/var/lib/mysql:/sbin/nologin
+apache:x:48:48:Apache:/usr/share/httpd:/sbin/nologin
 nobody:x:65534:65534:Kernel Overflow User:/:/usr/sbin/nologin
 P
-printf 'root:x:0:\ntty:x:5:\nsshd:x:74:\nnobody:x:65534:\n' >"$tree/etc/group"
+printf 'root:x:0:\ntty:x:5:\nsshd:x:74:\nmysql:x:27:\napache:x:48:\nnobody:x:65534:\n' >"$tree/etc/group"
 printf 'NAME="Boot test"\nID=fedora\nVERSION_ID=43\n' >"$tree/etc/os-release"
 printf 'UsePAM no\nAuthorizedKeysFile .ssh/authorized_keys\n' >"$tree/etc/ssh/sshd_config"
 cat >"$tree/etc/yum.repos.d/test.repo" <<'R'

@@ -1,5 +1,5 @@
-//! A service manager that reads systemd unit files, with its `systemctl` and
-//! `journalctl`. See docs/design.md.
+//! A service manager that reads systemd unit files, with its `systemctl`,
+//! `journalctl` and `systemd-tmpfiles`. See docs/design.md.
 
 // A service manager that panics takes the system with it.
 #![cfg_attr(
@@ -45,6 +45,7 @@ pub mod syslog;
 pub mod systemctl;
 pub mod timers;
 pub mod timespan;
+pub mod tmpfiles;
 pub mod unitfile;
 pub mod users;
 pub mod words;

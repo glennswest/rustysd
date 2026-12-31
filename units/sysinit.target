@@ -1,6 +1,6 @@
 [Unit]
 Description=System Initialization
 Documentation=man:systemd.special(7)
-Wants=local-fs.target swap.target
+Wants=local-fs.target swap.target systemd-tmpfiles-setup.service
 After=local-fs.target swap.target
 DefaultDependencies=no

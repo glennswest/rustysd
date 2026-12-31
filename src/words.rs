@@ -77,6 +77,19 @@ fn escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, word: &mut Vec<u
     (byte != 0).then(|| word.push(byte))
 }
 
+/// The escapes of a text without quotes. None if one is unknown.
+pub fn unescape(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => escape(&mut chars, &mut out)?,
+            c => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    Some(out)
+}
+
 /// The commands of one `ExecStart=` line, which a lone `;` separates.
 pub fn commands(text: &str) -> Option<Vec<Vec<String>>> {
     let mut list = vec![Vec::new()];
