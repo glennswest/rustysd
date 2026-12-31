@@ -264,7 +264,7 @@ fn copy(from: (&File, &CStr), to: (&File, &CStr)) -> io::Result<()> {
         let target = CString::new(target).map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
         at::make_link(to.0, to.1, &target)?;
     } else {
-        at::make_node(to.0, to.1, about.mode & !0o777 | 0o600, about.device)?;
+        at::make_node(to.0, to.1, (about.mode & !0o777) | 0o600, about.device)?;
     }
     if there.is_some() {
         return Ok(());

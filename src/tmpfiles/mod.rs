@@ -157,27 +157,26 @@ fn named(root: &Path, name: &str) -> Source {
     if name.contains('/') {
         return Some(path.to_path_buf());
     }
-    let places = PLACES.iter().map(|place| Path::new(place).join(name));
-    places
-        .into_iter()
+    PLACES
+        .iter()
+        .map(|place| Path::new(place).join(name))
         .find(|path| below(root, path).exists())
         .or_else(|| Some(path.to_path_buf()))
 }
 
 /// A link to /dev/null, which masks a file, reads as nothing.
 fn text_of(root: &Path, source: &Source) -> io::Result<String> {
-    let mut bytes = Vec::new();
-    match source {
-        None => io::stdin().read_to_end(&mut bytes)?,
+    let bytes = match source {
+        None => {
+            let mut bytes = Vec::new();
+            io::stdin().read_to_end(&mut bytes)?;
+            bytes
+        }
+        Some(path) if PLACES.iter().any(|place| path.starts_with(place)) => {
+            fs::read(below(root, path))?
+        }
         // A path that was typed is not below the root.
-        Some(path) if !PLACES.iter().any(|place| path.starts_with(place)) => {
-            bytes = fs::read(path)?;
-            bytes.len()
-        }
-        Some(path) => {
-            bytes = fs::read(below(root, path))?;
-            bytes.len()
-        }
+        Some(path) => fs::read(path)?,
     };
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -295,7 +294,7 @@ fn run(options: &Options) -> io::Result<u8> {
     let named: Vec<Source> = options.files.iter().map(|name| named(root, name)).collect();
     let is_named = !named.is_empty() && options.replace.is_none();
     let sources = match &options.replace {
-        Some(path) => all(root, Some((path, named))),
+        Some(path) => all(root, Some((path.as_path(), named))),
         None if named.is_empty() => all(root, None),
         None => named,
     };
@@ -346,12 +345,12 @@ fn run(options: &Options) -> io::Result<u8> {
         }
     }
     plan.link();
-    for removing in [true, false] {
-        if !(if removing { options.remove } else { options.create }) {
+    for (removing, asked) in [(true, options.remove), (false, options.create)] {
+        if !asked {
             continue;
         }
         for at in plan.order(removing) {
-            for item in plan.entries.get(at).map_or(&[][..], |entry| &entry.items) {
+            for item in plan.entries.get(at).map_or(&[][..], |entry| entry.items.as_slice()) {
                 let result = match removing {
                     true => apply::remove(&top, item),
                     false => apply::create(&top, item, root == Path::new("/")),
