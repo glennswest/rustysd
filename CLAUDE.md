@@ -69,12 +69,12 @@ Next, each when it is handed over (absent where there is no mark):
       who does it in the end is to be settled there.
 - [x] #11: the power button (`src/power.rs`), checked in the boot test with QEMU's ACPI button on Linux.
       The press on real hardware with StormKernel is stormkernel#1184 and stormcos-lite#74.
-- [ ] #6 (P1, master 2026-12-31), `tmpfiles.d` first, for the owner's proof of httpd and mysql (stormcos-lite#68):
+- [x] #6 (P1, master 2026-12-31), `tmpfiles.d` first, for the owner's proof of httpd and mysql (stormcos-lite#68):
   - [x] in source: `systemd-tmpfiles --create --remove` and the built-in `systemd-tmpfiles-setup.service` ([docs/tmpfiles.md](docs/tmpfiles.md))
   - [x] built and booted here, the same as Fedora's command: 0f44e87, sc-build ec6d60311f
-  - [ ] mysql-server and httpd after a restart on Lite: stormcos-lite runs `PROOFS=fedora` with our commit, then drops its own unit.
-        httpd does not start on StormKernel at all, with or without rustysd: stormkernel#1142
-  - [ ] in forge's `baseos` `dev`
+  - [x] mysql-server and httpd answer after a restart on Lite (stormcos-lite sc-build-b5e1886624, ae5974c), both kernels.
+        On StormKernel httpd needs `Mutex fcntl:/run/httpd default` until stormkernel#1142 is done; not ours
+  - [x] in forge's `baseos` `dev`: 0f44e87, uploaded 2026-12-31. `lite-init` requires its `Provides: systemd-tmpfiles`: keep it
   - [x] in source: `--clean` with its timer, `systemd-analyze` ([docs/analyze.md](docs/analyze.md)), `rsdctl`
   - [x] that built and booted here, the same as Fedora's commands (0f44e87)
   - Not here: `hostnamectl`, `timedatectl`, `localectl` are stormshell's (stormshell#27), and Lite installs them
