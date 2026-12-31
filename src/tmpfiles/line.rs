@@ -374,7 +374,7 @@ impl Reader<'_> {
                     .and_then(|(major, minor)| Some((major.parse().ok()?, minor.parse().ok()?)));
                 let (major, minor) =
                     numbers.ok_or_else(|| format!("Invalid device number '{argument}'."))?;
-                item.device = libc::makedev(major, minor) as u64;
+                item.device = libc::makedev(major, minor);
             }
             _ => {}
         }
@@ -433,7 +433,10 @@ mod tests {
         let line = item("d /run/mysqld 0755 27 28 -");
         assert_eq!((line.kind, line.path.to_str()), ('d', Some("/run/mysqld")));
         assert_eq!(line.mode, Some((0o755, false)));
-        assert_eq!((line.user, line.group), (Some((27, false)), Some((28, false))));
+        assert_eq!(
+            (line.user, line.group),
+            (Some((27, false)), Some((28, false)))
+        );
         assert_eq!(item("d /run/httpd   710 0 48").mode, Some((0o710, false)));
         let line = item("f+!-  \"/var/run/a b\"\t:~0640 :7 - 10d  two  words\\x20\\n ");
         assert_eq!(line.path.to_str(), Some("/run/a b"));
@@ -443,12 +446,21 @@ mod tests {
         assert!(line.force && line.may_fail && !line.replace);
         assert_eq!(item("Q /srv//x/ - - -").kind, 'd');
         assert_eq!(item("Q /srv//x/ - - -").path.to_str(), Some("/srv/x"));
-        assert_eq!(item("L /etc/issue").argument, b"/usr/share/factory/etc/issue");
+        assert_eq!(
+            item("L /etc/issue").argument,
+            b"/usr/share/factory/etc/issue"
+        );
         assert_eq!(item("L /a - - - - ../b%%").argument, b"../b%");
         assert_eq!(item("f /a - - - - -").argument, b"");
         assert_eq!(item("f~ /a - - - - aGkKAA==").argument, b"hi\n\0");
-        assert_eq!(item("c /dev/x 0600 0 0 - 10:200").device, libc::makedev(10, 200));
-        assert_eq!(item("d /var/cache/man 0755 0 0 a:1w").mode, Some((0o755, false)));
+        assert_eq!(
+            item("c /dev/x 0600 0 0 - 10:200").device,
+            libc::makedev(10, 200)
+        );
+        assert_eq!(
+            item("d /var/cache/man 0755 0 0 a:1w").mode,
+            Some((0o755, false))
+        );
         assert_eq!(item("d %t/x").path.to_str(), Some("/run/x"));
     }
 
@@ -467,7 +479,10 @@ mod tests {
         assert_eq!(age("10d"), wanted(864_000, false, every, every - CHANGE));
         assert_eq!(age("0"), wanted(0, false, every, every - CHANGE));
         assert_eq!(age("~aM:1h30s"), wanted(3630, true, USE, MODIFY));
-        assert_eq!(age("mc:1"), wanted(1, false, MODIFY | CHANGE, every - CHANGE));
+        assert_eq!(
+            age("mc:1"),
+            wanted(1, false, MODIFY | CHANGE, every - CHANGE)
+        );
         assert_eq!((age("-"), age("infinity")), (None, None));
         for text in ["x:1d", ":1d", "a:", "~", "1d:a"] {
             assert!(read(&format!("d /x - - - {text}"), true).is_err(), "{text}");
@@ -477,10 +492,28 @@ mod tests {
     #[test]
     fn a_wrong_line_is_an_error() {
         for text in [
-            "d", "d run/x", "d /run/../etc", "d /x 0999", "d /x 10000", "d /x +7", "/run/x d",
-            "d* /x", "k /x", "d /x - nobody-here", "d /x - - nobody-here", "d /x - - - soon",
-            "w /x", "C /x - - - - a", "c /x - - - - 5", "d~ /x", "f~ /x - - - - *", "d \"/x",
-            "f /x - - - - \\q", "d /%Z", "d /x%", "f^ /x - - - - a/b",
+            "d",
+            "d run/x",
+            "d /run/../etc",
+            "d /x 0999",
+            "d /x 10000",
+            "d /x +7",
+            "/run/x d",
+            "d* /x",
+            "k /x",
+            "d /x - nobody-here",
+            "d /x - - nobody-here",
+            "d /x - - - soon",
+            "w /x",
+            "C /x - - - - a",
+            "c /x - - - - 5",
+            "d~ /x",
+            "f~ /x - - - - *",
+            "d \"/x",
+            "f /x - - - - \\q",
+            "d /%Z",
+            "d /x%",
+            "f^ /x - - - - a/b",
         ] {
             assert!(read(text, true).is_err(), "{text}");
         }
@@ -489,10 +522,20 @@ mod tests {
     #[test]
     fn what_is_left_out() {
         assert!(matches!(read("D! /run/x", false), Ok(Line::Skip(None))));
-        assert!(matches!(read("f^ /x - - - - no.such", true), Ok(Line::Skip(None))));
+        assert!(matches!(
+            read("f^ /x - - - - no.such", true),
+            Ok(Line::Skip(None))
+        ));
         // There is no machine ID below that root.
-        for text in ["d /var/log/journal/%m", "a+ /x - - - - u::rwx", "h /x - - - - +C"] {
-            assert!(matches!(read(text, true), Ok(Line::Skip(Some(_)))), "{text}");
+        for text in [
+            "d /var/log/journal/%m",
+            "a+ /x - - - - u::rwx",
+            "h /x - - - - +C",
+        ] {
+            assert!(
+                matches!(read(text, true), Ok(Line::Skip(Some(_)))),
+                "{text}"
+            );
         }
     }
 

@@ -117,7 +117,13 @@ fn settle(directory: &File, name: &CStr, item: &Item, new: bool) -> io::Result<(
     // A link has no mode.
     let mode = wanted(item.mode, new)
         .filter(|_| !about.file_type().is_symlink())
-        .map(|mode| if item.mask { masked(mode, &about) } else { mode });
+        .map(|mode| {
+            if item.mask {
+                masked(mode, &about)
+            } else {
+                mode
+            }
+        });
     let owner = user.is_some() || group.is_some();
     if !owner && mode.is_none_or(|mode| mode == now) {
         return Ok(());
@@ -203,7 +209,7 @@ fn node(root: &File, item: &Item) -> io::Result<()> {
         at::remove_tree(&directory, &name)?;
     }
     let mode = item.mode.map_or(0o644, |(mode, _)| mode);
-    at::make_node(&directory, &name, kind as u32 | mode, item.device)?;
+    at::make_node(&directory, &name, kind | mode, item.device)?;
     settle(&directory, &name, item, true)
 }
 
@@ -292,7 +298,7 @@ fn copy_from(root: &File, item: &Item) -> io::Result<()> {
     let there = at::about(&directory, &name)?;
     if let Some(there) = there {
         let same = at::about(&source, &source_name)?
-            .is_some_and(|about| there.is((about.mode & libc::S_IFMT as u32) as libc::mode_t));
+            .is_some_and(|about| there.is(about.mode & libc::S_IFMT));
         if !same && item.replace {
             at::remove_tree(&directory, &name)?;
         } else if !same {

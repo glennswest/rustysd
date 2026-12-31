@@ -283,7 +283,7 @@ pub struct Manager {
     boot_units: BTreeSet<String>,
     boot_done: bool,
     /// When that was, since the start of the machine.
-    finished: u64,
+    boot_end: u64,
     devices_checked: u64,
 }
 
@@ -335,7 +335,7 @@ impl Manager {
             next_job: 1,
             boot_units: BTreeSet::new(),
             boot_done: false,
-            finished: 0,
+            boot_end: 0,
             devices_checked: 0,
         }
     }
@@ -2092,8 +2092,8 @@ impl Manager {
                 .any(|name| self.jobs.contains_key(name))
         {
             self.boot_done = true;
-            self.finished = clock::monotonic();
-            let time = self.finished - self.started.monotonic;
+            self.boot_end = clock::monotonic();
+            let time = self.boot_end - self.started.monotonic;
             let text = format!(
                 "Startup finished in {}.",
                 crate::timespan::format(time / 1000 * 1000, true)
@@ -2117,7 +2117,7 @@ impl Manager {
             units: self.units.len(),
             started: self.started.realtime,
             started_monotonic: self.started.monotonic,
-            finished_monotonic: self.finished,
+            finished_monotonic: self.boot_end,
             pid: sys::own_pid(),
         }
     }

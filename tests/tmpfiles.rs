@@ -85,7 +85,10 @@ fn directories_files_and_links() {
     root.write("run/new", "an older and longer text");
     root.create();
     // The line of a directory comes before those in it, wherever it stands.
-    assert_eq!((root.mode("run/web"), root.mode("run/web/log")), (0o710, 0o640));
+    assert_eq!(
+        (root.mode("run/web"), root.mode("run/web/log")),
+        (0o710, 0o640)
+    );
     assert_eq!((root.mode("run/a"), root.mode("run/a/b")), (0o755, 0o755));
     assert_eq!(root.mode("run/a/b/c"), 0o700);
     assert_eq!(root.read("run/link"), "first");
@@ -100,7 +103,10 @@ fn directories_files_and_links() {
     fs::set_permissions(root.at("run/web"), Permissions::from_mode(0o700)).unwrap();
     root.create();
     assert_eq!(root.read("run/web/log"), "more");
-    assert_eq!((root.mode("run/web"), root.mode("run/web/log")), (0o710, 0o640));
+    assert_eq!(
+        (root.mode("run/web"), root.mode("run/web/log")),
+        (0o710, 0o640)
+    );
 }
 
 #[test]
@@ -120,7 +126,10 @@ fn files_of_the_same_name_and_lines_for_the_same_path() {
     root.write("usr/lib/tmpfiles.d/z.conf", "d /run/m 0777\n");
     let (code, text) = root.run(&["--create"], "");
     assert_eq!((code, root.mode("run/m")), (0, 0o701));
-    assert!(text.contains("z.conf:1: Duplicate line for path \"/run/m\""), "{text}");
+    assert!(
+        text.contains("z.conf:1: Duplicate line for path \"/run/m\""),
+        "{text}"
+    );
 }
 
 #[test]
@@ -128,8 +137,14 @@ fn a_bad_line_costs_only_itself() {
     let root = Root::new("d /run/one\nnonsense\nd /run/two - nobody-here\nd /run/three\n");
     let (code, text) = root.run(&["--create"], "");
     assert_eq!(code, 65, "{text}");
-    assert!(text.contains("/usr/lib/tmpfiles.d/m.conf:2: Syntax error."), "{text}");
-    assert!(text.contains(":3: Failed to resolve user 'nobody-here'."), "{text}");
+    assert!(
+        text.contains("/usr/lib/tmpfiles.d/m.conf:2: Syntax error."),
+        "{text}"
+    );
+    assert!(
+        text.contains(":3: Failed to resolve user 'nobody-here'."),
+        "{text}"
+    );
     assert!(root.at("run/one").is_dir() && root.at("run/three").is_dir());
     assert!(!root.at("run/two").exists());
     root.write("usr/lib/tmpfiles.d/m.conf", "d /run/two - nobody-here\n");
@@ -140,7 +155,10 @@ fn a_bad_line_costs_only_itself() {
     root.write("usr/lib/tmpfiles.d/m.conf", "d /run/file\nd /run/four\n");
     let (code, text) = root.run(&["--create"], "");
     assert_eq!(code, 73, "{text}");
-    assert!(text.contains("/run/file: exists and is not a directory"), "{text}");
+    assert!(
+        text.contains("/run/file: exists and is not a directory"),
+        "{text}"
+    );
     assert!(root.at("run/four").is_dir());
     root.write("usr/lib/tmpfiles.d/m.conf", "d- /run/file\n");
     assert_eq!(root.run(&["--create"], "").0, 0);
@@ -181,7 +199,10 @@ fn a_link_does_not_lead_out_of_the_root() {
     symlink("../secret/file", root.at("run/secret")).unwrap();
     fs::set_permissions(root.at("secret/file"), Permissions::from_mode(0o600)).unwrap();
     let (code, text) = root.run(&["--create"], "");
-    assert!(root.at("target/new").is_dir() && root.at("target/up/new").is_dir(), "{text}");
+    assert!(
+        root.at("target/new").is_dir() && root.at("target/up/new").is_dir(),
+        "{text}"
+    );
     // The last part is never followed.
     assert_eq!((code, root.mode("secret/file")), (73, 0o600), "{text}");
     symlink("loop", root.at("run/loop")).unwrap();
@@ -214,7 +235,12 @@ fn which_files_and_which_paths() {
     assert_eq!(root.run(&args, "d /run/n\n").0, 0);
     there("run/k run/in run/n srv/m");
     assert_eq!(root.run(&["--create", "none.conf"], "").0, 1);
-    for args in [&[][..], &["--purge"], &["--create", "--prefix=run"], &["--create", "--no"]] {
+    for args in [
+        &[][..],
+        &["--purge"],
+        &["--create", "--prefix=run"],
+        &["--create", "--no"],
+    ] {
         let (code, text) = root.run(args, "");
         assert!(code == 1 && !text.is_empty(), "{args:?}: {text}");
     }
@@ -227,9 +253,19 @@ fn copies_and_changes_of_what_is_there() {
          z /run/z* 0604\nZ /run/deep ~0750\ne /run/e 0701\n",
     );
     root.write("usr/share/tree/a/file", "text");
-    fs::set_permissions(root.at("usr/share/tree/a/file"), Permissions::from_mode(0o640)).unwrap();
+    fs::set_permissions(
+        root.at("usr/share/tree/a/file"),
+        Permissions::from_mode(0o640),
+    )
+    .unwrap();
     symlink("a", root.at("usr/share/tree/link")).unwrap();
-    for name in ["run/there", "run/z1", "run/.z2", "run/deep/a/plain", "run/e/file"] {
+    for name in [
+        "run/there",
+        "run/z1",
+        "run/.z2",
+        "run/deep/a/plain",
+        "run/e/file",
+    ] {
         root.write(name, "x");
         fs::set_permissions(root.at(name), Permissions::from_mode(0o600)).unwrap();
     }
@@ -241,7 +277,10 @@ fn copies_and_changes_of_what_is_there() {
     assert_eq!(root.read("run/there"), "42");
     assert_eq!((root.mode("run/z1"), root.mode("run/.z2")), (0o604, 0o600));
     // The tilde: a file that nobody may start gets no such bit.
-    assert_eq!((root.mode("run/deep/a"), root.mode("run/deep/a/plain")), (0o750, 0o640));
+    assert_eq!(
+        (root.mode("run/deep/a"), root.mode("run/deep/a/plain")),
+        (0o750, 0o640)
+    );
     assert_eq!(root.mode("run/e"), 0o701);
     // A copy is not made again over what is there.
     root.write("etc/tree/a/file", "mine");
@@ -261,7 +300,9 @@ fn cleaning_by_age() {
         File::open(root.at(name)).unwrap().set_times(times).unwrap();
     };
     for place in ["a", "first", "young", "all", "never", "boot"] {
-        for name in ["f", "old/f", "new/f", "kept/f", "only/f", "line/f", "locked"] {
+        for name in [
+            "f", "old/f", "new/f", "kept/f", "only/f", "line/f", "locked",
+        ] {
             root.write(&format!("run/{place}/{name}"), "");
             age(&format!("run/{place}/{name}"));
         }
@@ -274,12 +315,25 @@ fn cleaning_by_age() {
     root.write("outside", "");
     symlink("../../outside", root.at("run/all/link")).unwrap();
     let locked = File::open(root.at("run/all/locked")).unwrap();
-    assert_eq!(unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&locked), libc::LOCK_SH) }, 0);
+    assert_eq!(
+        unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&locked), libc::LOCK_SH) },
+        0
+    );
 
     assert_eq!(root.run(&["--clean"], ""), (0, String::new()));
     let there = |place: &str| {
         let mut names = Vec::new();
-        for name in ["f", "old", "new/f", "new/young", "kept/f", "only", "only/f", "line/f", "locked"] {
+        for name in [
+            "f",
+            "old",
+            "new/f",
+            "new/young",
+            "kept/f",
+            "only",
+            "only/f",
+            "line/f",
+            "locked",
+        ] {
             if root.at(&format!("run/{place}/{name}")).exists() {
                 names.push(name);
             }
@@ -294,7 +348,10 @@ fn cleaning_by_age() {
     assert_eq!(there("young"), all);
     assert_eq!(there("all"), "locked");
     assert!(root.at("outside").exists() && root.at("run/all").is_dir());
-    assert_eq!((there("never"), there("boot")), (all.to_string(), all.to_string()));
+    assert_eq!(
+        (there("never"), there("boot")),
+        (all.to_string(), all.to_string())
+    );
     // Cleaning is no use of a directory.
     let modified = fs::metadata(root.at("run/a")).unwrap().modified().unwrap();
     assert!(modified < SystemTime::now() - Duration::from_secs(86400));

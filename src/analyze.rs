@@ -219,7 +219,10 @@ impl Start {
     }
 
     fn from(reply: Reply) -> Result<Start, String> {
-        let (begin, finish) = (reply.manager.started_monotonic, reply.manager.finished_monotonic);
+        let (begin, finish) = (
+            reply.manager.started_monotonic,
+            reply.manager.finished_monotonic,
+        );
         if finish == 0 {
             return Err("Bootup is not yet finished. Please try again later.\n\
                         'systemctl is-system-running' says when it is."
@@ -360,11 +363,7 @@ fn critical_chain(start: &Start, words: &[String], fuzz: u64, out: &mut String) 
     );
     let wanted: Vec<String> = if words.is_empty() {
         let (paths, runtime) = (systemctl::paths(), client::runtime_directory());
-        vec![
-            UnitConfig::load(&paths, "default.target", &runtime)
-                .0
-                .name,
-        ]
+        vec![UnitConfig::load(&paths, "default.target", &runtime).0.name]
     } else {
         words.iter().map(|word| names::complete(word)).collect()
     };
@@ -564,7 +563,9 @@ fn verify(words: &[String], strict: Strict) -> Outcome {
             name = names::complete(word);
         }
         if !names::is_valid(&name) {
-            return Err(format!("Failed to prepare filename {word}: Invalid argument"));
+            return Err(format!(
+                "Failed to prepare filename {word}: Invalid argument"
+            ));
         }
         // A template is looked at as one of its instances.
         wanted.push(name.replacen("@.", "@test-instance.", 1));
@@ -574,7 +575,9 @@ fn verify(words: &[String], strict: Strict) -> Outcome {
     }
     let found = verifier.found;
     eprint!("{}", found.text);
-    Ok(u8::from(found.failed || found.warned && strict != Strict::No))
+    Ok(u8::from(
+        found.failed || found.warned && strict != Strict::No,
+    ))
 }
 
 // --- values -----------------------------------------------------------------------
@@ -663,7 +666,10 @@ fn span(word: &str, out: &mut String) -> Result<(), String> {
         None => "infinity".to_string(),
     };
     let number = span.finite().unwrap_or(u64::MAX);
-    let _ = writeln!(out, "Original: {word}\n      μs: {number}\n   Human: {human}");
+    let _ = writeln!(
+        out,
+        "Original: {word}\n      μs: {number}\n   Human: {human}"
+    );
     Ok(())
 }
 
@@ -720,7 +726,11 @@ mod tests {
 
     fn start() -> Start {
         let units = vec![
-            unit("x.target", [5925, 5925, 0], &["a.service", "b.service", "once.service"]),
+            unit(
+                "x.target",
+                [5925, 5925, 0],
+                &["a.service", "b.service", "once.service"],
+            ),
             unit("a.service", [2100, 5920, 0], &["base.target"]),
             unit("b.service", [2100, 5910, 0], &["base.target"]),
             unit("once.service", [2100, 0, 52_271], &[]),
@@ -745,7 +755,8 @@ mod tests {
     fn the_times_of_units() {
         let mut out = String::new();
         blame(&start(), &mut out).unwrap();
-        let wanted = "50.171s once.service\n 3.820s a.service\n 3.810s b.service\n   48ms loop.service\n";
+        let wanted =
+            "50.171s once.service\n 3.820s a.service\n 3.810s b.service\n   48ms loop.service\n";
         assert_eq!(out, wanted);
     }
 
@@ -760,8 +771,14 @@ mod tests {
                       └─loop.service @1ms +48ms\n      └─base.target @50ms\n        └─...\n";
         assert_eq!(chain(0), wanted);
         let text = chain(20_000);
-        assert!(text.contains("\n├─a.service @100ms +3.820s\n│ └─base.target"), "{text}");
-        assert!(text.contains("\n└─b.service @100ms +3.810s\n  └─base.target"), "{text}");
+        assert!(
+            text.contains("\n├─a.service @100ms +3.820s\n│ └─base.target"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n└─b.service @100ms +3.810s\n  └─base.target"),
+            "{text}"
+        );
         let missing = critical_chain(&start(), &["none".to_string()], 0, &mut String::new());
         assert_eq!(missing, Err("Unit none.service is not loaded.".to_string()));
     }
@@ -791,22 +808,43 @@ mod tests {
         assert_eq!(text, wanted);
         let (_, text) = output(&["exit-status", "9"]);
         assert_eq!(text, "NAME STATUS CLASS\n-         9 -\n");
-        let args = ["calendar", "--iterations=2", "--base-time=2026-12-31 UTC", "*-*-* 03:00 UTC"];
+        let args = [
+            "calendar",
+            "--iterations=2",
+            "--base-time=2026-12-31 UTC",
+            "*-*-* 03:00 UTC",
+        ];
         let (status, text) = output(&args);
         assert_eq!(status, Ok(0));
-        assert!(text.contains("Normalized form: *-*-* 03:00:00 UTC\n    Next elapse: "), "{text}");
+        assert!(
+            text.contains("Normalized form: *-*-* 03:00:00 UTC\n    Next elapse: "),
+            "{text}"
+        );
         assert!(text.contains("   Iteration #2: "), "{text}");
         let (_, text) = output(&["calendar", "2020-01-01 00:00:00"]);
-        assert_eq!(text, "Normalized form: 2020-01-01 00:00:00\n    Next elapse: never\n");
+        assert_eq!(
+            text,
+            "Normalized form: 2020-01-01 00:00:00\n    Next elapse: never\n"
+        );
         let (_, text) = output(&["timestamp", "@1798715167"]);
-        assert!(text.contains("   UNIX seconds: @1798715167\n       From now: "), "{text}");
+        assert!(
+            text.contains("   UNIX seconds: @1798715167\n       From now: "),
+            "{text}"
+        );
     }
 
     #[test]
     fn wrong_command_lines() {
         for words in [
-            &["bogus"][..], &["blame", "x"], &["verify"], &["--fuzz=x"], &["--no"], &["calendar"],
-            &["exit-status", "bogus"], &["--iterations"], &["verify", "/x/no-unit"],
+            &["bogus"][..],
+            &["blame", "x"],
+            &["verify"],
+            &["--fuzz=x"],
+            &["--no"],
+            &["calendar"],
+            &["exit-status", "bogus"],
+            &["--iterations"],
+            &["verify", "/x/no-unit"],
         ] {
             assert!(output(words).0.is_err(), "{words:?}");
         }

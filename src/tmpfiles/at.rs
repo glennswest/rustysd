@@ -28,7 +28,7 @@ pub struct About {
 
 impl About {
     pub fn is(&self, kind: libc::mode_t) -> bool {
-        self.mode & libc::S_IFMT as u32 == kind as u32
+        self.mode & libc::S_IFMT == kind
     }
 }
 
@@ -83,9 +83,9 @@ pub fn about(directory: &File, name: &CStr) -> io::Result<Option<About>> {
         Ok(_) => {
             let stat = unsafe { stat.assume_init() };
             Ok(Some(About {
-                mode: stat.st_mode as u32,
+                mode: stat.st_mode,
                 uid: stat.st_uid,
-                device: stat.st_rdev as u64,
+                device: stat.st_rdev,
             }))
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -294,12 +294,7 @@ pub fn walk(root: &File, path: &Path, make: bool, replace: bool) -> io::Result<F
 }
 
 /// The directory that has the last part of `path`, and that name. `/` is `.` in itself.
-pub fn place(
-    root: &File,
-    path: &Path,
-    make: bool,
-    replace: bool,
-) -> io::Result<(File, CString)> {
+pub fn place(root: &File, path: &Path, make: bool, replace: bool) -> io::Result<(File, CString)> {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(last)) => Ok((walk(root, parent, make, replace)?, name(last)?)),
         _ => Ok((root.try_clone()?, c".".to_owned())),

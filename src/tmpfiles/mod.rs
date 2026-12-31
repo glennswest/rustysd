@@ -115,7 +115,9 @@ fn options(args: &[String]) -> Result<Options, String> {
         return Err(text.to_string());
     }
     if options.replace.is_some() && options.files.is_empty() {
-        return Err("When --replace= is given, some configuration items must be named.".to_string());
+        return Err(
+            "When --replace= is given, some configuration items must be named.".to_string(),
+        );
     }
     Ok(options)
 }
@@ -391,7 +393,10 @@ fn run(options: &Options) -> io::Result<u8> {
                 Ok(Line::Item(item)) => {
                     let path = item.path.display().to_string();
                     if is_included(options, &item.path) && !plan.add(item) {
-                        say(&origin, &format!("Duplicate line for path \"{path}\", ignoring."));
+                        say(
+                            &origin,
+                            &format!("Duplicate line for path \"{path}\", ignoring."),
+                        );
                     }
                 }
                 Ok(Line::Skip(None)) => {}
@@ -415,7 +420,11 @@ fn run(options: &Options) -> io::Result<u8> {
         (false, options.create, creations),
     ] {
         for at in order.into_iter().filter(|_| asked) {
-            for item in plan.entries.get(at).map_or(&[][..], |entry| entry.items.as_slice()) {
+            for item in plan
+                .entries
+                .get(at)
+                .map_or(&[][..], |entry| entry.items.as_slice())
+            {
                 let result = match removing {
                     true => take_away(options, &cleaner, &top, item),
                     false => apply::create(&top, item, root == Path::new("/")),
