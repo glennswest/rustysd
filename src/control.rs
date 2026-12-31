@@ -12,7 +12,7 @@ pub const LONGEST: usize = 256 * 1024;
 pub struct Request {
     /// `start`, `stop`, `restart`, `try-restart`, `reload`, `reload-or-restart`,
     /// `try-reload-or-restart`, `isolate`, `status`, `list`, `kill`,
-    /// `reset-failed`, `daemon-reload`, `manager`, `log-flush`, `log-rotate` or
+    /// `reset-failed`, `daemon-reload`, `manager`, `times`, `log-flush`, `log-rotate` or
     /// `log-sync`.
     pub verb: String,
     pub units: Vec<String>,
@@ -33,7 +33,7 @@ impl Request {
 
     /// Whether it changes nothing, so that anyone may ask.
     pub fn is_read_only(&self) -> bool {
-        matches!(self.verb.as_str(), "status" | "list" | "manager")
+        matches!(self.verb.as_str(), "status" | "list" | "manager" | "times")
     }
 }
 
@@ -77,6 +77,9 @@ pub struct Manager {
     pub failed: usize,
     pub units: usize,
     pub started: u64,
+    /// Since the start of the machine: of rustysd, and when all was started, or 0.
+    pub started_monotonic: u64,
+    pub finished_monotonic: u64,
     pub pid: i32,
 }
 
@@ -103,6 +106,10 @@ pub struct Unit {
     pub inactive_enter: u64,
     pub inactive_exit: u64,
     pub active_enter_monotonic: u64,
+    pub inactive_enter_monotonic: u64,
+    pub inactive_exit_monotonic: u64,
+    /// For `times`: the units that this one waits for in a start.
+    pub follows: Vec<String>,
     /// The condition that was not met at the last start, and when that was.
     pub condition: String,
     pub condition_time: u64,

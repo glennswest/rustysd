@@ -10,6 +10,23 @@ const FACTORY: &str = "/usr/share/factory";
 /// A value, and whether it is only for what the line makes: it has a colon.
 pub type Value<T> = Option<(T, bool)>;
 
+/// The times of a file that say how old it is.
+pub const USE: u8 = 1;
+pub const BIRTH: u8 = 2;
+pub const CHANGE: u8 = 4;
+pub const MODIFY: u8 = 8;
+
+/// When `--clean` removes what is in a directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Age {
+    pub span: u64,
+    /// `~`: what is right in the directory stays.
+    pub keep_first: bool,
+    /// The times that count for files, and for directories.
+    pub files: u8,
+    pub directories: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     /// `v`, `q` and `Q` are `d`: only btrfs has subvolumes.
@@ -20,6 +37,7 @@ pub struct Item {
     pub mask: bool,
     pub user: Value<u32>,
     pub group: Value<u32>,
+    pub age: Option<Age>,
     pub argument: Vec<u8>,
     pub device: u64,
     /// `+`
@@ -52,7 +70,9 @@ impl Item {
                 item.mask,
                 item.user,
                 item.group,
+                item.age.clone(),
                 item.argument.clone(),
+                item.device,
             )
         };
         !self.owns() || !other.owns() || same(self) == same(other)
@@ -156,14 +176,43 @@ fn base64(text: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `10d`, `~1h`, `aAm:2w`. Only cleaning uses it, but a bad one is a bad line.
-fn is_age(text: &str) -> bool {
-    let text = text.strip_prefix('~').unwrap_or(text);
-    let text = match text.split_once(':') {
-        Some((by, rest)) if !by.is_empty() && by.chars().all(|c| "abcmABCM".contains(c)) => rest,
-        _ => text,
+/// `10d`, `~1h`, `aAm:2w`. The inner None: never.
+fn age(text: &str) -> Option<Option<Age>> {
+    let rest = text.strip_prefix('~').unwrap_or(text);
+    let (by, span) = match rest.split_once(':') {
+        Some((by, span)) if !by.is_empty() => (by, span),
+        Some(_) => return None,
+        None => ("", rest),
     };
-    timespan::parse(text).is_some()
+    let (mut files, mut directories) = (0, 0);
+    for letter in by.chars() {
+        let flag = match letter.to_ascii_lowercase() {
+            'a' => USE,
+            'b' => BIRTH,
+            'c' => CHANGE,
+            'm' => MODIFY,
+            _ => return None,
+        };
+        if letter.is_ascii_uppercase() {
+            directories |= flag;
+        } else {
+            files |= flag;
+        }
+    }
+    if files == 0 {
+        files = USE | BIRTH | CHANGE | MODIFY;
+    }
+    // Removing a file in it changes a directory too.
+    if directories == 0 {
+        directories = USE | BIRTH | MODIFY;
+    }
+    let age = |span| Age {
+        span,
+        keep_first: rest.len() < text.len(),
+        files,
+        directories,
+    };
+    Some(timespan::parse(span)?.finite().map(age))
 }
 
 fn given(text: Option<&String>) -> Option<&str> {
@@ -275,9 +324,10 @@ impl Reader<'_> {
             );
             return Ok(Line::Skip(Some(text)));
         }
-        if let Some(age) = given(fields.get(5)).filter(|age| !is_age(age)) {
-            return Err(format!("Invalid age '{age}'."));
-        }
+        let age = match given(fields.get(5)) {
+            Some(text) => age(text).ok_or_else(|| format!("Invalid age '{text}'."))?,
+            None => None,
+        };
         let (mode, mask) = mode(fields.get(2))?;
         let mut item = Item {
             kind: if "vqQ".contains(kind) { 'd' } else { kind },
@@ -286,6 +336,7 @@ impl Reader<'_> {
             mask,
             user: None,
             group: None,
+            age,
             argument: Vec::new(),
             device: 0,
             force: signs.contains('+'),
@@ -402,6 +453,28 @@ mod tests {
     }
 
     #[test]
+    fn ages() {
+        let age = |text: &str| item(&format!("d /x - - - {text}")).age;
+        let wanted = |span: u64, keep_first, files, directories| {
+            Some(Age {
+                span: span * 1_000_000,
+                keep_first,
+                files,
+                directories,
+            })
+        };
+        let every = USE | BIRTH | CHANGE | MODIFY;
+        assert_eq!(age("10d"), wanted(864_000, false, every, every - CHANGE));
+        assert_eq!(age("0"), wanted(0, false, every, every - CHANGE));
+        assert_eq!(age("~aM:1h30s"), wanted(3630, true, USE, MODIFY));
+        assert_eq!(age("mc:1"), wanted(1, false, MODIFY | CHANGE, every - CHANGE));
+        assert_eq!((age("-"), age("infinity")), (None, None));
+        for text in ["x:1d", ":1d", "a:", "~", "1d:a"] {
+            assert!(read(&format!("d /x - - - {text}"), true).is_err(), "{text}");
+        }
+    }
+
+    #[test]
     fn a_wrong_line_is_an_error() {
         for text in [
             "d", "d run/x", "d /run/../etc", "d /x 0999", "d /x 10000", "d /x +7", "/run/x d",
@@ -427,7 +500,8 @@ mod tests {
     fn one_path_has_one_owner() {
         let first = item("d /x 0755");
         assert!(!first.is_compatible(&item("d /x 0700")));
-        assert!(first.is_compatible(&item("d /x 0755 - - 10d")));
+        assert!(first.is_compatible(&item("d+ /x 0755 - - -")));
+        assert!(!first.is_compatible(&item("d /x 0755 - - 10d")));
         assert!(first.is_compatible(&item("z /x 0700")));
         assert!(item("x /tmp/a*").is_compatible(&item("R! /tmp/a*")));
     }

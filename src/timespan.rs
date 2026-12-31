@@ -118,6 +118,51 @@ pub fn format(microseconds: u64, short: bool) -> String {
     }
 }
 
+/// `50.171s`, `1min 2.345s` or `43us`: as systemd writes it, no finer than the accuracy,
+/// which is a power of ten.
+pub fn dotted(microseconds: u64, accuracy: u64) -> String {
+    let units = [
+        ("y", YEAR),
+        ("month", MONTH),
+        ("w", WEEK),
+        ("d", DAY),
+        ("h", HOUR),
+        ("min", MINUTE),
+        ("s", SECOND),
+        ("ms", 1000),
+        ("us", 1),
+    ];
+    let mut left = microseconds;
+    let mut parts = Vec::new();
+    for (name, scale) in units {
+        if left == 0 || left < accuracy && !parts.is_empty() {
+            break;
+        }
+        if left < scale {
+            continue;
+        }
+        let (count, rest) = (left / scale, left % scale);
+        if left < MINUTE && rest > 0 && scale > accuracy {
+            let digits = (scale.ilog10() - accuracy.max(1).ilog10()) as usize;
+            let rest = rest / accuracy.max(1);
+            parts.push(format!("{count}.{rest:0digits$}{name}"));
+            break;
+        }
+        let name = match (name, count) {
+            ("month", 2..) => " months",
+            ("month", _) => " month",
+            _ => name,
+        };
+        parts.push(format!("{count}{name}"));
+        left = rest;
+    }
+    if parts.is_empty() {
+        "0".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
 /// `2h 3min ago`, `2 days ago` or `17h left`, as systemctl says it.
 pub fn relative(then: u64, now: u64) -> String {
     let (distance, word) = if then > now {
@@ -168,6 +213,24 @@ pub fn relative(then: u64, now: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_a_dot() {
+        for (length, text) in [
+            (0, "0"),
+            (43, "43us"),
+            (579_300, "579ms"),
+            (2_579_000, "2.579s"),
+            (3_000_000, "3s"),
+            (50_000_900, "50.000s"),
+            (62_345_678, "1min 2.345s"),
+            (90_061_000_000, "1d 1h 1min 1s"),
+        ] {
+            assert_eq!(dotted(length, 1000), text);
+        }
+        assert_eq!(dotted(1_500_000, 1), "1.500000s");
+        assert_eq!(dotted(1_500, 1), "1.500ms");
+    }
 
     #[test]
     fn spans_of_the_manual() {

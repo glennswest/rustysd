@@ -1,5 +1,5 @@
 //! A service manager that reads systemd unit files, with its `systemctl`,
-//! `journalctl` and `systemd-tmpfiles`. See docs/design.md.
+//! `journalctl`, `systemd-tmpfiles` and `systemd-analyze`. See docs/design.md.
 
 // A service manager that panics takes the system with it.
 #![cfg_attr(
@@ -16,6 +16,7 @@
 // The types of libc differ between glibc, where the tests run, and musl.
 #![allow(clippy::unnecessary_cast)]
 
+pub mod analyze;
 pub mod boot_status;
 pub mod builtin;
 pub mod calendar;

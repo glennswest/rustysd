@@ -1,3 +1,4 @@
 [Unit]
 Description=Timer Units
 Documentation=man:systemd.special(7)
+Wants=systemd-tmpfiles-clean.timer

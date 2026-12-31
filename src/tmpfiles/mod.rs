@@ -4,8 +4,10 @@
 
 mod apply;
 mod at;
+mod clean;
 pub mod line;
 
+use crate::clock;
 use line::{Item, Line, Reader};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
@@ -28,6 +30,7 @@ Create and remove files and directories as tmpfiles.d says.
 Commands:
       --create               Create and adjust files and directories
       --remove               Remove files and directories marked for removal
+      --clean                Remove what is older than its line says
       --help, --version
 
 Options:
@@ -52,6 +55,7 @@ const NOT_DONE: u8 = 73;
 struct Options {
     create: bool,
     remove: bool,
+    clean: bool,
     boot: bool,
     graceful: bool,
     prefixes: Vec<PathBuf>,
@@ -87,6 +91,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             _ if value.is_some() => return Err(format!("Unknown option '{arg}'; see --help.")),
             "--create" => options.create = true,
             "--remove" => options.remove = true,
+            "--clean" => options.clean = true,
             "--boot" => options.boot = true,
             "--graceful" => options.graceful = true,
             "-E" => {
@@ -105,8 +110,9 @@ fn options(args: &[String]) -> Result<Options, String> {
             _ => options.files.push(arg.clone()),
         }
     }
-    if options.print.is_none() && !options.create && !options.remove {
-        return Err("You need to specify --create or --remove.".to_string());
+    if options.print.is_none() && !options.create && !options.remove && !options.clean {
+        let text = "You need to specify at least one of --clean, --create, --remove.";
+        return Err(text.to_string());
     }
     if options.replace.is_some() && options.files.is_empty() {
         return Err("When --replace= is given, some configuration items must be named.".to_string());
@@ -223,6 +229,44 @@ impl Plan {
         true
     }
 
+    /// An `X` without an age has that of the directory around it.
+    fn share_ages(&mut self) {
+        let mut found = Vec::new();
+        for (at, entry) in self.entries.iter().enumerate() {
+            if !entry
+                .items
+                .iter()
+                .any(|item| item.kind == 'X' && item.age.is_none())
+            {
+                continue;
+            }
+            let age = entry.path.ancestors().find_map(|above| {
+                let index = self.index.get(&(above.to_path_buf(), false))?;
+                let items = &self.entries.get(*index)?.items;
+                items.iter().find(|item| "dD".contains(item.kind))
+            });
+            if let Some(age) = age.and_then(|item| item.age.clone()) {
+                found.push((at, age));
+            }
+        }
+        for (at, age) in found {
+            let items = self.entries.get_mut(at).map(|entry| &mut entry.items);
+            for item in items.into_iter().flatten() {
+                if item.kind == 'X' && item.age.is_none() {
+                    item.age = Some(age.clone());
+                }
+            }
+        }
+    }
+
+    fn has_line(&self, path: &Path) -> bool {
+        self.index.contains_key(&(path.to_path_buf(), false))
+            || self
+                .index
+                .keys()
+                .any(|(pattern, is_pattern)| *is_pattern && at::fits(pattern, path))
+    }
+
     /// The nearest directory above that has a line is the parent.
     fn link(&mut self) {
         for at in 0..self.entries.len() {
@@ -287,6 +331,21 @@ fn say(origin: &str, text: &str) {
     eprintln!("{origin}: {text}");
 }
 
+fn take_away(
+    options: &Options,
+    cleaner: &clean::Cleaner,
+    top: &File,
+    item: &Item,
+) -> io::Result<()> {
+    if options.remove {
+        apply::remove(top, item)?;
+    }
+    if options.clean {
+        cleaner.clean(top, item)?;
+    }
+    Ok(())
+}
+
 fn run(options: &Options) -> io::Result<u8> {
     let root = options.root.as_deref().unwrap_or(Path::new("/"));
     let top = File::open(root)
@@ -345,14 +404,20 @@ fn run(options: &Options) -> io::Result<u8> {
         }
     }
     plan.link();
-    for (removing, asked) in [(true, options.remove), (false, options.create)] {
-        if !asked {
-            continue;
-        }
-        for at in plan.order(removing) {
+    plan.share_ages();
+    let removals = plan.order(true);
+    let creations = plan.order(false);
+    let has_line = |path: &Path| plan.has_line(path);
+    let cleaner = clean::Cleaner::new(root, clock::realtime(), &has_line);
+    let takes_away = options.remove || options.clean;
+    for (removing, asked, order) in [
+        (true, takes_away, removals),
+        (false, options.create, creations),
+    ] {
+        for at in order.into_iter().filter(|_| asked) {
             for item in plan.entries.get(at).map_or(&[][..], |entry| entry.items.as_slice()) {
                 let result = match removing {
-                    true => apply::remove(&top, item),
+                    true => take_away(options, &cleaner, &top, item),
                     false => apply::create(&top, item, root == Path::new("/")),
                 };
                 if let Err(error) = result {

@@ -272,7 +272,38 @@ def the_temporary_files(machine):
     expect("systemd-tmpfiles --create by hand", text.endswith("0\n750 mysql apache\n"), text)
     code, text = machine.run("bash /usr/share/compare/compare.sh", 120)
     print(text)
-    expect("ours and Fedora's do the same", code == 0 and "SAME: 4\n" in text, text)
+    expect("ours and Fedora's do the same", code == 0 and "SAME: 6\n" in text, text)
+
+
+    text = machine.run("systemctl list-timers --no-pager; systemctl start systemd-tmpfiles-clean && systemctl show -p Result systemd-tmpfiles-clean")[1]
+    expect("the timer that cleans", "systemd-tmpfiles-clean.timer" in text and "Result=success\n" in text, text)
+
+
+def the_analysis(machine):
+    print("-- systemd-analyze")
+    text = machine.run("systemd-analyze; systemd-analyze blame | cat; systemd-analyze critical-chain | cat")[1]
+    print(text)
+    pattern = r"Startup finished in [\d.]+m?s \(kernel and init\) \+ (\d+min )?[\d.]+m?s \(userspace\) = .*s\nmulti-user\.target reached after .*s in userspace\.\n"
+    expect("how long the start took", re.match(pattern, text), text)
+    expect("the units that took time", re.search(r"^ *[\d.]+(us|ms|s) systemd-tmpfiles-setup\.service$", text, re.M), text)
+    expect("the critical chain", re.search(r"^multi-user\.target @.*\n└─", text, re.M), text)
+    # The same questions to Fedora's. What says how far away a time is may differ by a second.
+    for question in ("timespan 1h30min 1.5s 0 43us 90061s infinity", "exit-status", "exit-status 65 9 SUCCESS",
+                     "calendar --base-time='2026-12-31 UTC' --iterations=3 '*-*-* 03:00' 'Mon..Fri 9:00/30' monthly '2020-01-01'",
+                     "timestamp '2026-12-31 05:06:07' @1798715167"):
+        ours, theirs = (machine.run(f"{command} {question} 2>&1 | cat")[1] for command in
+                        ("systemd-analyze", "/usr/libexec/systemd/systemd-analyze"))
+        ours, theirs = (re.sub(r"From now: .*", "From now", text) for text in (ours, theirs))
+        expect(f"systemd-analyze {question}", ours and ours == theirs, f"ours:\n{ours}\nFedora's:\n{theirs}")
+    text = machine.run("systemd-analyze verify sshd.service sshd.socket stormdnf-repolist.timer; echo $?")[1]
+    expect("verify finds nothing wrong in Fedora's units", text.endswith("0\n") and "not executable" not in text, text)
+    text = machine.run("printf '[Unit]\\nRequires=gone.service\\n[Service]\\nExecStart=/no/such\\n' >/run/bad.service;"
+                       " systemd-analyze verify /run/bad.service; echo $?")[1]
+    wanted = ("bad.service: Failed to create bad.service/start: Unit gone.service not found.\n"
+              "bad.service: Command /no/such is not executable: No such file or directory\n1\n")
+    expect("and what is wrong in a bad one", text == wanted, text)
+    text = machine.run("rsdctl is-active sshd.socket")[1]
+    expect("rsdctl is systemctl", text == "active\n", text)
 
 
 def whole_system(machine, server):
@@ -290,6 +321,7 @@ def whole_system(machine, server):
     wait(lambda: machine.run("systemctl is-active sshd-keygen@rsa.service")[1] != "activating\n", 60, "keys")
 
     the_temporary_files(machine)
+    the_analysis(machine)
 
     print("-- SSH by socket activation")
     for _ in range(2):

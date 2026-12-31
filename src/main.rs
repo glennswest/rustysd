@@ -1,9 +1,16 @@
-//! One program with four names: `rustysd`, `systemctl`, `journalctl` and
-//! `systemd-tmpfiles`. `rustysd systemctl ...` does the same as the link `systemctl`.
+//! One program with six names: `rustysd`, `systemctl`, `rsdctl`, which is the same,
+//! `journalctl`, `systemd-tmpfiles` and `systemd-analyze`. `rustysd systemctl ...` does
+//! the same as the link `systemctl`.
 
 use std::process::ExitCode;
 
-const COMMANDS: [&str; 3] = ["systemctl", "journalctl", "systemd-tmpfiles"];
+const COMMANDS: [&str; 5] = [
+    "systemctl",
+    "rsdctl",
+    "journalctl",
+    "systemd-tmpfiles",
+    "systemd-analyze",
+];
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args_os()
@@ -19,9 +26,10 @@ fn main() -> ExitCode {
         name = args.remove(0);
     }
     let code = match name.as_str() {
-        "systemctl" => rustysd::systemctl::main(&args),
+        "systemctl" | "rsdctl" => rustysd::systemctl::main(&args),
         "journalctl" => rustysd::journalctl::main(&args),
         "systemd-tmpfiles" => rustysd::tmpfiles::main(&args),
+        "systemd-analyze" => rustysd::analyze::main(&args),
         _ => rustysd::server::main(&args),
     };
     ExitCode::from(code)

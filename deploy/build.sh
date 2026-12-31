@@ -45,9 +45,11 @@ for arch in x86_64 aarch64; do
   ln -s rustysd "$stage/systemctl"
   ln -s rustysd "$stage/journalctl"
   ln -s rustysd "$stage/systemd-tmpfiles"
-  install -m 644 README.md LICENSE docs/pid1.md docs/options.md docs/protocols.md docs/journal.md docs/tmpfiles.md "$stage/"
+  ln -s rustysd "$stage/systemd-analyze"
+  ln -s rustysd "$stage/rsdctl"
+  install -m 644 README.md LICENSE docs/pid1.md docs/options.md docs/protocols.md docs/journal.md docs/tmpfiles.md docs/analyze.md "$stage/"
   tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
-    -cf - README.md LICENSE pid1.md options.md protocols.md journal.md tmpfiles.md rustysd systemctl journalctl systemd-tmpfiles | gzip -n -9 >"$out/$name.tar.gz"
+    -cf - README.md LICENSE pid1.md options.md protocols.md journal.md tmpfiles.md analyze.md rustysd systemctl journalctl systemd-tmpfiles systemd-analyze rsdctl | gzip -n -9 >"$out/$name.tar.gz"
   rm -r "$stage"
 done
 (cd "$out" && sha256sum ./*.tar.gz bin/*/rustysd | sed 's, \./, ,' | tee SHA256SUMS)

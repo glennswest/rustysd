@@ -124,7 +124,7 @@ impl Cursor {
 }
 
 /// `2026-12-23 17:00:00`, `17:00`, `today`, `yesterday`, `-2h`, `2h ago`, `@SECONDS`.
-fn time(text: &str, now: u64) -> Option<u64> {
+pub fn time(text: &str, now: u64) -> Option<u64> {
     let text = text.trim();
     let day = |back: i64| {
         let mut date = Date::at(now / SECOND, false);

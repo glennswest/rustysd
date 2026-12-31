@@ -19,7 +19,8 @@ Requires: lite-filesystem
 
 %description
 The service manager of StormCOS Lite: one static program that reads systemd's unit
-files unchanged, with systemctl, journalctl and systemd-tmpfiles in it. PID 1 is another program,
+files unchanged, with systemctl, journalctl,
+systemd-tmpfiles and systemd-analyze in it. PID 1 is another program,
 which starts it. Built from rustysd %{COMMIT}.
 
 %install
@@ -30,5 +31,7 @@ cp -a %{STAGE}/. %{buildroot}/
 /usr/bin/systemctl
 /usr/bin/journalctl
 /usr/bin/systemd-tmpfiles
+/usr/bin/systemd-analyze
+/usr/bin/rsdctl
 %dir %attr(0755,root,root) /usr/share/licenses/rustysd
 %license %attr(0644,root,root) /usr/share/licenses/rustysd/LICENSE

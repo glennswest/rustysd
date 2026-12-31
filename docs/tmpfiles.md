@@ -16,11 +16,19 @@ line, 73 for one that could not be done, 1 if nothing was tried.
 
 ## Commands and options
 
-`--create`, `--remove`, `--boot`, `--graceful`, `--prefix=`, `--exclude-prefix=`, `-E`, `--root=`,
+`--create`, `--remove`, `--clean`, `--boot`, `--graceful`, `--prefix=`, `--exclude-prefix=`, `-E`, `--root=`,
 `--replace=`, and configuration files as arguments (a path, a name, or `-`).
 
-`--clean`, `--purge`, `--user`, `--image`, `--dry-run` and `--cat-config` are refused as unknown.
-**Nothing is removed by its age**: the column is read and not used (#6).
+`--purge`, `--user`, `--image`, `--dry-run` and `--cat-config` are refused as unknown.
+
+## Cleaning
+
+`--clean` removes what is older than the age in its line. `systemd-tmpfiles-clean.timer`, also
+built in, runs it 15 minutes after the start and then each day.
+
+As in systemd, these stay: what has a line of its own, what is on another mount, what a program
+has locked, sockets that are open, devices, and files with the sticky bit. Where the birth of a
+file is not known, its last change (ctime) counts for it.
 
 ## Lines
 
@@ -28,7 +36,7 @@ line, 73 for one that could not be done, 1 if nothing was tried.
 |---|---|
 | `d` `D` `f` `f+` `w` `w+` `e` `p` `p+` `L` `L+` `L?` `c` `c+` `b` `b+` `C` `C+` `r` `R` `z` `Z` | as in tmpfiles.d(5) |
 | `v` `q` `Q` | a directory; no subvolume of btrfs and no quota |
-| `x` `X` | read; they are for cleaning |
+| `x` `X` | what `--clean` leaves alone |
 | `t` `T` `h` `H` `a` `A` | **not applied**: extended attributes, file attributes and ACLs. The log names each line |
 
 The signs `!` `-` `=` `~` `^`, `:` and `~` before a mode, and the specifiers are as in the manual.

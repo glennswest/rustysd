@@ -18,6 +18,15 @@ begin() { # directory
   chmod 0444 ztree/plain
   ln -s nowhere link-kept
   ln -s nowhere link-new
+  for name in aged aged-first aged-default all aged-e1 aged-boot; do
+    mkdir -p "$name"/{old,new,line,only-this,kept-dir}
+    for file in f old/f new/f line/f only-this/f kept-dir/f kept-f sticky; do echo x >"$name/$file"; done
+    echo x >"$name/new/young"
+    chmod 1644 "$name/sticky"
+    ln -s nowhere "$name/link"
+    touch -h -d '3 days ago' "$name"/{f,old/f,new/f,line/f,only-this/f,kept-dir/f,kept-f,sticky,link}
+    touch -d '3 days ago' "$name"/{old,new,line,only-this,kept-dir}
+  done
   cd /
   cp /usr/share/compare/compare.conf "$1/usr/lib/tmpfiles.d/"
 }
@@ -56,4 +65,6 @@ step --create
 step --create
 step --create --remove --boot
 step --create --prefix=/run/late --exclude-prefix=/run/a
+step --clean
+step --clean --boot
 echo "SAME: $same"

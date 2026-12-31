@@ -1101,6 +1101,11 @@ impl Server {
                     .collect();
                 Vec::new()
             }
+            "times" => {
+                reply.manager = manager.describe_manager();
+                reply.units = manager.describe_times();
+                Vec::new()
+            }
             "status" => {
                 reply.manager = manager.describe_manager();
                 for name in &list {

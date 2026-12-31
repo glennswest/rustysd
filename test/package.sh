@@ -18,8 +18,10 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 stamp=$(date -u -d "@$(git log -1 --format=%ct)" +%Y%m%d%H%M%S)
 same name "rustysd-$version-$stamp.g${commit:0:12}.x86_64 git:rustysd#$commit" "$(query --qf '%{NVRA} %{VCS}')"
 same files "/usr/bin/journalctl lrwxrwxrwx root root rustysd
+/usr/bin/rsdctl lrwxrwxrwx root root rustysd
 /usr/bin/rustysd -rwxr-xr-x root root -
 /usr/bin/systemctl lrwxrwxrwx root root rustysd
+/usr/bin/systemd-analyze lrwxrwxrwx root root rustysd
 /usr/bin/systemd-tmpfiles lrwxrwxrwx root root rustysd
 /usr/share/licenses/rustysd drwxr-xr-x root root -
 /usr/share/licenses/rustysd/LICENSE -rw-r--r-- root root -" \
@@ -34,7 +36,7 @@ same scripts '' "$(query --scripts)"
 mkdir "$work/root"
 rpm2cpio "$rpm" | (cd "$work/root" && cpio -id --quiet)
 cmp "$binary" "$work/root/usr/bin/rustysd"
-for name in systemctl journalctl systemd-tmpfiles; do
+for name in systemctl rsdctl journalctl systemd-tmpfiles systemd-analyze; do
   "$work/root/usr/bin/$name" --version >/dev/null || { echo "package test: $name does not run" >&2; exit 1; }
 done
 

@@ -58,7 +58,7 @@ copy() { # program: with its libraries
     [[ -e $tree/usr/lib64/$(basename "$library") ]] || install -m 755 "$library" "$tree/usr/lib64/"
   done < <(ldd "$file" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*' || true)
 }
-for name in bash cat chmod chown cp env id kill logger ls mkdir mount nice rm sleep stat stty touch unshare sshd ssh-keygen; do
+for name in bash cat chmod chown cp env id kill ln logger ls mkdir mount nice rm sleep stat stty touch unshare sshd ssh-keygen; do
   file=$(PATH=/usr/bin:/usr/sbin type -P "$name") || { echo "boot test: $name is missing" >&2; exit 1; }
   copy "$file"
 done
@@ -68,10 +68,10 @@ for file in /usr/libexec/openssh/*; do
 done
 ln -s bash "$tree/usr/bin/sh"
 # systemd's own journald and journalctl: each side reads the files of the other. And its
-# systemd-tmpfiles, which has to do the same as ours. They
-# load what they need to decompress by themselves, so ldd does not name it.
+# systemd-tmpfiles and systemd-analyze, which have to do the same as ours. They load
+# what they need to decompress by themselves, so ldd does not name it.
 mkdir -p "$tree/usr/libexec/systemd"
-for file in /usr/bin/journalctl /usr/bin/systemd-tmpfiles /usr/lib/systemd/systemd-journald; do
+for file in /usr/bin/journalctl /usr/bin/systemd-tmpfiles /usr/bin/systemd-analyze /usr/lib/systemd/systemd-journald; do
   copy "$file"
   mv "$tree/usr/bin/$(basename "$file")" "$tree/usr/libexec/systemd/"
 done
@@ -83,6 +83,8 @@ install -m 755 "$binary" "$tree/usr/bin/rustysd"
 ln -s rustysd "$tree/usr/bin/systemctl"
 ln -s rustysd "$tree/usr/bin/journalctl"
 ln -s rustysd "$tree/usr/bin/systemd-tmpfiles"
+ln -s rustysd "$tree/usr/bin/systemd-analyze"
+ln -s rustysd "$tree/usr/bin/rsdctl"
 install -m 755 "$components/stormdnf" "$tree/usr/bin/"
 install -m 755 "$components/tinycloudinit" "$tree/usr/local/sbin/"
 

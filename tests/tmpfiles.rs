@@ -1,12 +1,13 @@
 //! `systemd-tmpfiles` as a program, on roots of its own. What only root can do, and the
 //! same work done by Fedora's, is in test/boot.
 
-use std::fs::{self, Permissions};
+use std::fs::{self, File, FileTimes, Permissions};
 use std::io::Write;
 use std::os::unix::fs::{symlink, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
 
 struct Root(PathBuf);
 
@@ -213,7 +214,7 @@ fn which_files_and_which_paths() {
     assert_eq!(root.run(&args, "d /run/n\n").0, 0);
     there("run/k run/in run/n srv/m");
     assert_eq!(root.run(&["--create", "none.conf"], "").0, 1);
-    for args in [&[][..], &["--clean"], &["--create", "--prefix=run"], &["--create", "--no"]] {
+    for args in [&[][..], &["--purge"], &["--create", "--prefix=run"], &["--create", "--no"]] {
         let (code, text) = root.run(args, "");
         assert!(code == 1 && !text.is_empty(), "{args:?}: {text}");
     }
@@ -246,4 +247,55 @@ fn copies_and_changes_of_what_is_there() {
     root.write("etc/tree/a/file", "mine");
     root.create();
     assert_eq!(root.read("etc/tree/a/file"), "mine");
+}
+
+#[test]
+fn cleaning_by_age() {
+    let root = Root::new(
+        "d /run/a - - - mM:1d\nx /run/a/kept*\nX /run/a/only\nd /run/a/line\nd /run/first - - - ~mM:1d\n\
+         d /run/young - - - 1d\nd /run/all - - - 0\nd /run/never\nd! /run/boot - - - 0\n",
+    );
+    let old = SystemTime::now() - Duration::from_secs(3 * 86400);
+    let age = |name: &str| {
+        let times = FileTimes::new().set_accessed(old).set_modified(old);
+        File::open(root.at(name)).unwrap().set_times(times).unwrap();
+    };
+    for place in ["a", "first", "young", "all", "never", "boot"] {
+        for name in ["f", "old/f", "new/f", "kept/f", "only/f", "line/f", "locked"] {
+            root.write(&format!("run/{place}/{name}"), "");
+            age(&format!("run/{place}/{name}"));
+        }
+        root.write(&format!("run/{place}/new/young"), "");
+        for name in ["old", "new", "kept", "only", "line"] {
+            age(&format!("run/{place}/{name}"));
+        }
+        age(&format!("run/{place}"));
+    }
+    root.write("outside", "");
+    symlink("../../outside", root.at("run/all/link")).unwrap();
+    let locked = File::open(root.at("run/all/locked")).unwrap();
+    assert_eq!(unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&locked), libc::LOCK_SH) }, 0);
+
+    assert_eq!(root.run(&["--clean"], ""), (0, String::new()));
+    let there = |place: &str| {
+        let mut names = Vec::new();
+        for name in ["f", "old", "new/f", "new/young", "kept/f", "only", "only/f", "line/f", "locked"] {
+            if root.at(&format!("run/{place}/{name}")).exists() {
+                names.push(name);
+            }
+        }
+        names.join(" ")
+    };
+    // `x` keeps all, `X` only the directory itself, and a line of its own keeps its path.
+    assert_eq!(there("a"), "new/young kept/f only line/f");
+    assert_eq!(there("first"), "f old new/young only locked");
+    // They were changed just now, whatever their other times say.
+    let all = "f old new/f new/young kept/f only only/f line/f locked";
+    assert_eq!(there("young"), all);
+    assert_eq!(there("all"), "locked");
+    assert!(root.at("outside").exists() && root.at("run/all").is_dir());
+    assert_eq!((there("never"), there("boot")), (all.to_string(), all.to_string()));
+    // Cleaning is no use of a directory.
+    let modified = fs::metadata(root.at("run/a")).unwrap().modified().unwrap();
+    assert!(modified < SystemTime::now() - Duration::from_secs(86400));
 }

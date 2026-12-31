@@ -53,6 +53,16 @@ pub fn open_directory(directory: &File, name: &CStr) -> io::Result<File> {
     open(directory, name, DIRECTORY, 0)
 }
 
+/// Without a mark that it was read, where that is allowed: that is for the owner.
+pub fn open_quietly(directory: &File, name: &CStr) -> io::Result<File> {
+    match open(directory, name, DIRECTORY | libc::O_NOATIME, 0) {
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            open_directory(directory, name)
+        }
+        other => other,
+    }
+}
+
 /// The error of `open_directory` for a name that is something else.
 pub fn is_no_directory(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP))
@@ -142,8 +152,15 @@ pub fn remove(directory: &File, name: &CStr, is_directory: bool) -> io::Result<(
 
 /// The names in a directory, sorted.
 pub fn list(directory: &File) -> io::Result<Vec<CString>> {
-    // A descriptor of its own, which is at the start and which `closedir` closes.
-    let own = open_directory(directory, c".")?;
+    names_in(open_directory(directory, c".")?)
+}
+
+pub fn list_quietly(directory: &File) -> io::Result<Vec<CString>> {
+    names_in(open_quietly(directory, c".")?)
+}
+
+/// The descriptor is at the start and of no other use: `closedir` closes it.
+fn names_in(own: File) -> io::Result<Vec<CString>> {
     let mut names = Vec::new();
     unsafe {
         let stream = libc::fdopendir(own.as_raw_fd());
@@ -301,7 +318,24 @@ pub fn find(root: &File, path: &Path) -> io::Result<Option<(File, CString)>> {
     }
 }
 
-/// The paths that fit a pattern. A name with a dot has to be asked for with one.
+/// A name with a dot has to be asked for with one.
+fn fits_name(pattern: &str, name: &str) -> bool {
+    names::glob(pattern, name) && (pattern.starts_with('.') || !name.starts_with('.'))
+}
+
+/// Whether a pattern has this path.
+pub fn fits(pattern: &Path, path: &Path) -> bool {
+    let (mut pattern, mut path) = (parts(pattern), parts(path));
+    loop {
+        match (pattern.next(), path.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if fits_name(&a.to_string_lossy(), &b.to_string_lossy()) => {}
+            _ => return false,
+        }
+    }
+}
+
+/// The paths that fit a pattern.
 pub fn glob(root: &File, pattern: &Path) -> io::Result<Vec<PathBuf>> {
     let mut found = vec![PathBuf::from("/")];
     for part in parts(pattern) {
@@ -321,7 +355,7 @@ pub fn glob(root: &File, pattern: &Path) -> io::Result<Vec<PathBuf>> {
             };
             for name in list(&directory)? {
                 let text = name.to_string_lossy();
-                if names::glob(&part, &text) && (part.starts_with('.') || !text.starts_with('.')) {
+                if fits_name(&part, &text) {
                     next.push(path.join(OsStr::from_bytes(name.to_bytes())));
                 }
             }

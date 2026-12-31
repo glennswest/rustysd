@@ -282,6 +282,8 @@ pub struct Manager {
     next_job: u64,
     boot_units: BTreeSet<String>,
     boot_done: bool,
+    /// When that was, since the start of the machine.
+    finished: u64,
     devices_checked: u64,
 }
 
@@ -333,6 +335,7 @@ impl Manager {
             next_job: 1,
             boot_units: BTreeSet::new(),
             boot_done: false,
+            finished: 0,
             devices_checked: 0,
         }
     }
@@ -2089,7 +2092,8 @@ impl Manager {
                 .any(|name| self.jobs.contains_key(name))
         {
             self.boot_done = true;
-            let time = clock::monotonic() - self.started.monotonic;
+            self.finished = clock::monotonic();
+            let time = self.finished - self.started.monotonic;
             let text = format!(
                 "Startup finished in {}.",
                 crate::timespan::format(time / 1000 * 1000, true)
@@ -2112,8 +2116,24 @@ impl Manager {
                 .count(),
             units: self.units.len(),
             started: self.started.realtime,
+            started_monotonic: self.started.monotonic,
+            finished_monotonic: self.finished,
             pid: sys::own_pid(),
         }
+    }
+
+    /// Every unit with its times and the units that it waits for.
+    pub fn describe_times(&self) -> Vec<control::Unit> {
+        let with_order = |name: &String| {
+            let mut unit = self.describe(name, false)?;
+            let others = self.units.keys();
+            unit.follows = others
+                .filter(|other| *other != name && self.is_after(name, other))
+                .cloned()
+                .collect();
+            Some(unit)
+        };
+        self.units.keys().filter_map(with_order).collect()
     }
 
     /// `complete`: with the processes, which takes longer.
@@ -2149,6 +2169,8 @@ impl Manager {
             inactive_enter: unit.inactive_enter.realtime,
             inactive_exit: unit.inactive_exit.realtime,
             active_enter_monotonic: unit.active_enter.monotonic,
+            inactive_enter_monotonic: unit.inactive_enter.monotonic,
+            inactive_exit_monotonic: unit.inactive_exit.monotonic,
             condition: unit.condition.clone(),
             condition_time: unit.condition_time,
             triggered_by: self.triggered_by(name),

@@ -22,7 +22,7 @@ A commit that Lite is to take is published after its build passed: `deploy/publi
 
 ## Architecture
 
-One static program with four names: `rustysd`, `systemctl`, `journalctl`, `systemd-tmpfiles`.
+One static program: `rustysd`, `systemctl` (also `rsdctl`), `journalctl`, `systemd-tmpfiles`, `systemd-analyze`.
 
 - The manager is **one thread** around `poll(2)`. No locks, so no deadlocks, and
   it is safe to run code between `fork` and `exec`. Never start a thread in it.
@@ -74,7 +74,9 @@ Next, each when it is handed over (absent where there is no mark):
   - [ ] built and booted here, the same as Fedora's command
   - [ ] mysql-server and httpd after a restart on Lite: stormcos-lite runs `PROOFS=fedora` with our commit, then drops its own unit
   - [ ] in forge's `baseos` `dev`
-  - [ ] after that: `--clean` with its timer, ACLs, `hostnamectl`, `timedatectl`, `localectl`, `systemd-analyze`, `rsdctl`
+  - [x] in source: `--clean` with its timer, `systemd-analyze` ([docs/analyze.md](docs/analyze.md)), `rsdctl`
+  - [ ] that built and booted here, the same as Fedora's commands
+  - Not here: `hostnamectl`, `timedatectl`, `localectl` are stormshell's (stormshell#27), and Lite installs them
 
 ## Lessons
 

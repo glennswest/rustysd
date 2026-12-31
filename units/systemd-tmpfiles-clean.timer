@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily Cleanup of Temporary Directories
+Documentation=man:tmpfiles.d(5) man:systemd-tmpfiles(8)
+ConditionFileIsExecutable=/usr/bin/rustysd
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d

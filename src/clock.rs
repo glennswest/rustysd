@@ -118,7 +118,11 @@ impl Date {
 
 /// `Wed 2026-12-23 17:36:56 CST`
 pub fn full(microseconds: u64) -> String {
-    let date = Date::at(microseconds / SECOND, false);
+    full_in(microseconds, false)
+}
+
+pub fn full_in(microseconds: u64, utc: bool) -> String {
+    let date = Date::at(microseconds / SECOND, utc);
     format!(
         "{} {:04}-{:02}-{:02} {:02}:{:02}:{:02} {}",
         date.weekday_name(),

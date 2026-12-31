@@ -4,6 +4,9 @@
 
 ### 2026-12-31
 - **feat:** `systemd-tmpfiles --create` and `--remove`, and `systemd-tmpfiles-setup.service` before the services of each boot: the directories in `/run` that Fedora's `httpd` and `mysql-server` need are there after a restart ([docs/tmpfiles.md](docs/tmpfiles.md)) (#6).
+- **feat:** `systemd-tmpfiles --clean`, and `systemd-tmpfiles-clean.timer` that runs it each day (#6).
+- **feat:** `systemd-analyze`: `time`, `blame`, `critical-chain`, `verify`, `calendar`, `timestamp`, `timespan`, `exit-status`, `unit-paths` ([docs/analyze.md](docs/analyze.md)) (#6).
+- **feat:** `rsdctl` is another name of `systemctl` (#6).
 
 ### 2026-12-29
 - **build:** `deploy/build.sh` makes the RPM `rustysd` for x86_64 too, and `deploy/publish-rpm.sh` uploads it to forge's channel `baseos`, where `lite-init` requires it. The recipe was stormcos-lite's (#7).

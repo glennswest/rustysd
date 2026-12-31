@@ -270,7 +270,7 @@ fn matches(patterns: &[String], name: &str) -> bool {
 }
 
 /// `RUSTYSD_UNIT_PATH`, with colons, stands for the directories of the system.
-fn paths() -> Paths {
+pub fn paths() -> Paths {
     match std::env::var("RUSTYSD_UNIT_PATH") {
         Ok(list) if !list.is_empty() => Paths {
             directories: list.split(':').map(PathBuf::from).collect(),
