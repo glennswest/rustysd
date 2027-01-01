@@ -11,5 +11,6 @@ One row per stormkernel epic snapshot (stormcentral#2035): this repository's cod
 | [2026-12-29](https://github.com/glennswest/stormkernel/blob/HEAD/docs/reports/stormkernel-size-report-2026-12-29.pdf) | Tuesday | 18,340 | 159 | 201.2 | 91 | no commits |
 | [2026-12-30](https://github.com/glennswest/stormkernel/blob/HEAD/docs/reports/stormkernel-size-report-2026-12-30.pdf) | Wednesday | 18,340 | 159 | 202.2 | 91 | 2 commits, +0 net / 0 added lines in 0.9 h (0 net, 0 added per hour); claude claude-opus-5-6 medium |
 | [2026-12-31](https://github.com/glennswest/stormkernel/blob/HEAD/docs/reports/stormkernel-size-report-2026-12-31.pdf) | Thursday | 18,340 | 159 | 203.4 | 90 | 2 commits, +0 net / 0 added lines in 1.2 h (0 net, 0 added per hour); claude claude-opus-5-6 medium |
+| [2027-01-01](https://github.com/glennswest/stormkernel/blob/HEAD/docs/reports/stormkernel-size-report-2027-01-01.pdf) | Friday | 21,083 | 180 | 207.0 | 102 | 7 commits, +3580 net / 3,773 added lines in 3.7 h (968 net, 1,020 added per hour); claude claude-opus-5-6 medium |
 
 Copyright © 2026-2027 Glenn S West - All Rights Reserved
